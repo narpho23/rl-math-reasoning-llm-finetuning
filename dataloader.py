@@ -1,3 +1,4 @@
+import torch
 from datasets import load_dataset
 from transformers import AutoTokenizer
 from torch.utils.data import DataLoader
@@ -95,6 +96,17 @@ class DatasetLoader224R:
             return_dict=True
         )
         return results
+    
+
+    def preprocess_warmstart(self, data):
+        tokens_query = self.tokenizer(data['query'], truncation=True, padding=True, max_length=256, return_tensors="pt")
+        tokens_completion = self.tokenizer(data['completion'], truncation=True, padding=True, max_length=1024, return_tensors="pt")
+        input_ids = torch.hstack((tokens_query['input_ids'], tokens_completion['input_ids']))
+        query_attention_mask = torch.zeros(tokens_query['attention_mask'].shape, dtype=int)        # we want to mask out all query tokens for loss
+        attention_mask = torch.hstack((query_attention_mask, tokens_completion['attention_mask']))
+        results = {'input_ids': input_ids, 'assistant_masks': attention_mask}
+        return results
+
 
     """
     dataset_name - example: 'smoltalk'
@@ -110,6 +122,19 @@ class DatasetLoader224R:
                 train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split="train")
             tokenized_dataset = train_ds.map(
                 self.preprocess_smoltalk,
+                batched=True,
+                remove_columns=train_ds.column_names
+            )
+            tokenized_dataset_pt = tokenized_dataset.with_format("torch")
+            train_dataloader = DataLoader(tokenized_dataset_pt, batch_size=batch_size, shuffle=False)
+            return train_dataloader
+        elif dataset_name == "warmstart":
+            if load_small:
+                train_ds = load_dataset("Asap7772/cog_behav_all_strategies", split="train[:100]")
+            else:
+                train_ds = load_dataset("Asap7772/cog_behav_all_strategies", split="train")
+            tokenized_dataset = train_ds.map(
+                self.preprocess_warmstart,
                 batched=True,
                 remove_columns=train_ds.column_names
             )
