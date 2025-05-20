@@ -15,9 +15,8 @@ class SFT:
         self.num_epochs = epochs
         # self.dataset_loader = DatasetLoader224R()
 
-    def nll_loss(logits, index, mask):
+    def nll_loss(self, logits, index, mask):
         log_probs_all = F.log_softmax(logits, dim=2)
-        print(log_probs_all.shape)
         log_probs = torch.gather(log_probs_all, dim=2, index=index.unsqueeze(2)).squeeze(2)
         # assert log_probs.shape == mask.shape
         log_probs = log_probs * mask        # zero out all the query tokens
@@ -26,7 +25,7 @@ class SFT:
         return loss
 
     def update(self, data, task):
-        if task == 'instruction':
+        if task == 'instruct':
             input = data['input_ids'].to(device)
             ass_mask = data['assistant_masks'].to(device)
             output = self.model(input)
@@ -38,13 +37,15 @@ class SFT:
             return {
                 'Training Loss': loss.item(),
             }
+        else:
+            raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
 
     def finetune(self, train_loader, task_name):
         for epoch in range(self.num_epochs):
             print("Epoch:", epoch)
             path = "saved_models/sft_" + task_name + "_epoch_" + str(epoch)
             for i, batch in enumerate(tqdm(train_loader)):
-                log = self.update(batch)
+                log = self.update(batch, task_name)
                 print("Training loss:", log['Training Loss'])
                 if i % 10 == 9:
                     checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i)

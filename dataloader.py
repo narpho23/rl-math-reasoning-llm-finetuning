@@ -63,7 +63,7 @@ class DatasetLoader224R:
     there are also sometimes content from the 'system' role. We just want the first
     of these pairs (which the TAs said should be fine)
     """
-    def filter_conversation_smoltalk(messages):
+    def filter_conversation_smoltalk(self, messages):
         output = []
         for message in messages:
             convo = []
