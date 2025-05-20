@@ -1,0 +1,80 @@
+import torch
+from datasets import load_dataset
+from transformers import AutoTokenizer, AutoModelForCausalLM
+from torch.utils.data import DataLoader
+import torch.optim as optim
+import tqdm
+import torch.nn.functional as F
+from dataloader import DatasetLoader224R
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+class SFT:
+    def __init__(self, lr=0.005, epochs=1):
+        self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
+        self.optimizer = optim.Adam(self.model.parameters(), lr=lr)
+        self.num_epochs = epochs
+        # self.dataset_loader = DatasetLoader224R()
+
+    def nll_loss(logits, index, mask):
+        log_probs_all = F.log_softmax(logits, dim=2)
+        print(log_probs_all.shape)
+        log_probs = torch.gather(log_probs_all, dim=2, index=index.unsqueeze(2)).squeeze(2)
+        # assert log_probs.shape == mask.shape
+        log_probs = log_probs * mask        # zero out all the query tokens
+        # assert torch.sum(log_probs, dim=1).shape[0] == mask.shape[0]
+        loss = torch.mean(-torch.sum(log_probs, dim=1))
+        return loss
+
+    def update(self, data):
+        input = data['input_ids'].to(device)
+        ass_mask = data['assistant_masks'].to(device)
+        output = self.model(input)
+        output_logits = output.logits
+
+        loss = self.nll_loss(output_logits, input, ass_mask)
+
+        self.optimizer.zero_grad()
+        loss.backward()
+        self.optimizer.step()
+        return {
+            'Training Loss': loss.item(),
+        }
+
+    def finetune(self, train_loader, task_name):
+        for epoch in range(self.num_epochs):
+            print("Epoch:", epoch)
+            path = "saved_models/sft_" + task_name + "_epoch_" + str(epoch)
+            for batch in train_loader:
+                log = self.update(batch)
+                print("Training loss:", log['Training Loss'])
+            torch.save(self.model, path)
+
+if __name__ == '__main__':
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        '--task',
+        default='instruct',
+        choices=('instruct', 'reason')
+    )
+
+    parser.add_argument('--batch_size', type=int, default=64)
+    parser.add_argument('--lr', type=int, default=0.005)
+    parser.add_argument('--load_small', default='false', choices=('true', 'false'))
+    args = parser.parse_args()
+
+    dataset_loader = DatasetLoader224R()
+    task_name = args.task
+    if task_name == 'instruct':
+        dataset_name = 'smoltalk'
+    else:
+        dataset_name = 'warmstart'
+
+    load_small = True if args.load_small else False
+
+    sft = SFT(args.lr)
+    train_loader = dataset_loader.load_dataset(dataset_name, load_small)
+    sft.finetune(train_loader, task_name)
