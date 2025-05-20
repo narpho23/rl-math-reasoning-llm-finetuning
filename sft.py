@@ -30,7 +30,7 @@ class SFT:
         return loss
 
     def update(self, data, task):
-        if task == 'instruct':
+        if task == 'instruct' or task == 'reason':
             input = data['input_ids'].to(device)
             ass_mask = data['assistant_masks'].to(device)
             output = self.model(input)
@@ -79,6 +79,7 @@ if __name__ == '__main__':
         dataset_name = 'smoltalk'
     else:
         dataset_name = 'warmstart'
+    # print(task_name)
 
     load_small = True if args.load_small == 'true' else False
     use_lora = True if args.use_lora == 'true' else False
