@@ -119,6 +119,7 @@ class DatasetLoader224R:
             if load_small:
                 train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split="train[:100]")
             else:
+                print("Loading full dataset")
                 train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split="train")
             tokenized_dataset = train_ds.map(
                 self.preprocess_smoltalk,

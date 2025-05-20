@@ -52,9 +52,9 @@ class SFT:
             for i, batch in enumerate(tqdm(train_loader)):
                 log = self.update(batch, task_name)
                 print("Training loss:", log['Training Loss'])
-                if i % 10 == 9:
-                    checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i)
-                    torch.save(self.model, checkpt)
+                # if i % 10 == 9:
+                #     checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i)
+                #     torch.save(self.model, checkpt)
             torch.save(self.model, path)
 
 
@@ -68,7 +68,7 @@ if __name__ == '__main__':
     )
     parser.add_argument('--epochs', type=int, default=1)
     parser.add_argument('--batch_size', type=int, default=64)
-    parser.add_argument('--lr', type=int, default=0.005)
+    parser.add_argument('--lr', type=int, default=0.001)
     parser.add_argument('--load_small', default='false', choices=('true', 'false'))
     parser.add_argument('--use_lora', default='false', choices=('true', 'false'))
     args = parser.parse_args()
