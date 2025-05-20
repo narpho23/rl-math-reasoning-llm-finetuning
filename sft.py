@@ -4,15 +4,20 @@ import torch.optim as optim
 from tqdm import tqdm
 import torch.nn.functional as F
 from dataloader import DatasetLoader224R
+from peft import get_peft_model
+from peft import LoraConfig, TaskType
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 class SFT:
-    def __init__(self, lr=0.005, epochs=1):
+    def __init__(self, lr=0.005, epochs=1, use_lora=False):
         self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
         self.optimizer = optim.Adam(self.model.parameters(), lr=lr)
         self.num_epochs = epochs
+        if use_lora:
+            peft_config = LoraConfig(task_type=TaskType.SEQ_2_SEQ_LM, inference_mode=False, r=8, lora_alpha=32, lora_dropout=0.1)
+            self.model = get_peft_model(self.model, peft_config)
         # self.dataset_loader = DatasetLoader224R()
 
     def nll_loss(self, logits, index, mask):
@@ -65,6 +70,7 @@ if __name__ == '__main__':
     parser.add_argument('--batch_size', type=int, default=64)
     parser.add_argument('--lr', type=int, default=0.005)
     parser.add_argument('--load_small', default='false', choices=('true', 'false'))
+    parser.add_argument('--use_lora', default='false', choices=('true', 'false'))
     args = parser.parse_args()
 
     dataset_loader = DatasetLoader224R()
@@ -74,8 +80,9 @@ if __name__ == '__main__':
     else:
         dataset_name = 'warmstart'
 
-    load_small = True if args.load_small else False
+    load_small = True if args.load_small == 'true' else False
+    use_lora = True if args.use_lora == 'true' else False
 
     sft = SFT(args.lr)
-    train_loader = dataset_loader.load_dataset(dataset_name, args.batch_size, load_small)
+    train_loader = dataset_loader.load_dataset(dataset_name, args.batch_size, load_small, use_lora)
     sft.finetune(train_loader, task_name)
