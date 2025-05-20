@@ -2,8 +2,6 @@ import torch
 from datasets import load_dataset
 from transformers import AutoTokenizer, AutoModelForCausalLM
 from torch.utils.data import DataLoader
-import torch.optim as optim
-import tqdm
 import torch.nn.functional as F
 
 class DatasetLoader224R:
@@ -105,7 +103,7 @@ class DatasetLoader224R:
     load_small - if true, will only take a small part of the dataset. used here to do small runs to check
                     if everything is working properly
     """
-    def load_dataset(self, dataset_name, load_small=False):
+    def load_dataset(self, dataset_name, batch_size=16, load_small=False):
         train_ds = None
         if dataset_name == "smoltalk":
             if load_small:
@@ -118,7 +116,8 @@ class DatasetLoader224R:
                 remove_columns=train_ds.column_names
             )
             tokenized_dataset_pt = tokenized_dataset.with_format("torch")
-            return tokenized_dataset_pt
+            train_dataloader = DataLoader(tokenized_dataset_pt, batch_size=batch_size, shuffle=False)
+            return train_dataloader
         #
         # add more options here
         #

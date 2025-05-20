@@ -3,7 +3,7 @@ from datasets import load_dataset
 from transformers import AutoTokenizer, AutoModelForCausalLM
 from torch.utils.data import DataLoader
 import torch.optim as optim
-import tqdm
+from tqdm import tqdm
 import torch.nn.functional as F
 from dataloader import DatasetLoader224R
 
@@ -27,40 +27,39 @@ class SFT:
         loss = torch.mean(-torch.sum(log_probs, dim=1))
         return loss
 
-    def update(self, data):
-        input = data['input_ids'].to(device)
-        ass_mask = data['assistant_masks'].to(device)
-        output = self.model(input)
-        output_logits = output.logits
-
-        loss = self.nll_loss(output_logits, input, ass_mask)
-
-        self.optimizer.zero_grad()
-        loss.backward()
-        self.optimizer.step()
-        return {
-            'Training Loss': loss.item(),
-        }
+    def update(self, data, task):
+        if task == 'instruction':
+            input = data['input_ids'].to(device)
+            ass_mask = data['assistant_masks'].to(device)
+            output = self.model(input)
+            output_logits = output.logits
+            loss = self.nll_loss(output_logits, input, ass_mask) 
+            self.optimizer.zero_grad()
+            loss.backward()
+            self.optimizer.step()
+            return {
+                'Training Loss': loss.item(),
+            }
 
     def finetune(self, train_loader, task_name):
         for epoch in range(self.num_epochs):
             print("Epoch:", epoch)
             path = "saved_models/sft_" + task_name + "_epoch_" + str(epoch)
-            for batch in train_loader:
+            for i, batch in enumerate(tqdm(train_loader)):
                 log = self.update(batch)
                 print("Training loss:", log['Training Loss'])
             torch.save(self.model, path)
 
+
+
 if __name__ == '__main__':
     import argparse
-
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        '--task',
+    parser.add_argument('--task',
         default='instruct',
         choices=('instruct', 'reason')
     )
-
+    parser.add_argument('--epochs', type=int, default=1)
     parser.add_argument('--batch_size', type=int, default=64)
     parser.add_argument('--lr', type=int, default=0.005)
     parser.add_argument('--load_small', default='false', choices=('true', 'false'))
@@ -76,5 +75,5 @@ if __name__ == '__main__':
     load_small = True if args.load_small else False
 
     sft = SFT(args.lr)
-    train_loader = dataset_loader.load_dataset(dataset_name, load_small)
+    train_loader = dataset_loader.load_dataset(dataset_name, args.batch_size, load_small)
     sft.finetune(train_loader, task_name)
