@@ -113,7 +113,7 @@ class DatasetLoader224R:
     load_small - if true, will only take a small part of the dataset. used here to do small runs to check
                     if everything is working properly
     """
-    def load_dataset(self, dataset_name, batch_size=16, load_small=False):
+    def load_dataset(self, dataset_name, batch_size=16, load_small=False, use_lora=False):
         train_ds = None
         if dataset_name == "smoltalk":
             if load_small:
