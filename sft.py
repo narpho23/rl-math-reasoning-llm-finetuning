@@ -1,7 +1,5 @@
 import torch
-from datasets import load_dataset
-from transformers import AutoTokenizer, AutoModelForCausalLM
-from torch.utils.data import DataLoader
+from transformers import AutoModelForCausalLM
 import torch.optim as optim
 from tqdm import tqdm
 import torch.nn.functional as F
@@ -48,6 +46,9 @@ class SFT:
             for i, batch in enumerate(tqdm(train_loader)):
                 log = self.update(batch)
                 print("Training loss:", log['Training Loss'])
+                if i % 10 == 9:
+                    checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i)
+                    torch.save(self.model, checkpt)
             torch.save(self.model, path)
 
 

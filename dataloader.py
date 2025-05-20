@@ -1,8 +1,6 @@
-import torch
 from datasets import load_dataset
-from transformers import AutoTokenizer, AutoModelForCausalLM
+from transformers import AutoTokenizer
 from torch.utils.data import DataLoader
-import torch.nn.functional as F
 
 class DatasetLoader224R:
     def __init__(self, max_length=1000):
