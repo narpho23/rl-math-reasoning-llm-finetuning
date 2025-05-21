@@ -6,7 +6,7 @@ import torch.nn.functional as F
 from dataloader import DatasetLoader224R
 from peft import get_peft_model
 from peft import LoraConfig, TaskType
-from tensor
+import wandb
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -15,7 +15,8 @@ class SFT:
     def __init__(self, lr=0.005, epochs=1, use_lora=False):
         self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
-        self.optimizer = optim.Adam(self.model.parameters(), lr=lr)
+        self.lr = lr
+        self.optimizer = optim.Adam(self.model.parameters(), lr=self.lr)
         self.num_epochs = epochs
         if use_lora:
             peft_config = LoraConfig(task_type=TaskType.SEQ_2_SEQ_LM, inference_mode=False, r=8, lora_alpha=32, lora_dropout=0.1)
@@ -48,6 +49,18 @@ class SFT:
             raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
 
     def finetune(self, train_loader, task_name, num_saves=5):
+        run = wandb.init(
+            # Set the wandb entity where your project will be logged (generally your team name).
+            entity="cs224r-project",
+            # Set the wandb project where this run will be logged.
+            project="cs224r-project-sft-" + task_name ,
+            # Track hyperparameters and run metadata.
+            config={
+                "learning_rate": self.lr,
+                "architecture": "Qwen2.5-0.5B",
+                "epochs": self.num_epochs,
+            },
+        )
         for epoch in range(self.num_epochs):
             print("Epoch:", epoch)
             path = "saved_models/sft_" + task_name + "_epoch_" + str(epoch) + ".pt"
@@ -58,7 +71,9 @@ class SFT:
                 if i % len(train_loader) // num_saves == 0 and i > 0:     # make checkpoints
                     checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i) + ".pth"
                     torch.save(self.model.state_dict(), checkpt)
+                run.log(log)
             torch.save(self.model, path)
+        run.finish()
 
 
 
