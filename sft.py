@@ -12,7 +12,8 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 class SFT:
     def __init__(self, lr=0.005, epochs=1, use_lora=False):
-        self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
+        self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
+        # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
         self.optimizer = optim.Adam(self.model.parameters(), lr=lr)
         self.num_epochs = epochs
         if use_lora:
@@ -51,10 +52,11 @@ class SFT:
             path = "saved_models/sft_" + task_name + "_epoch_" + str(epoch)
             for i, batch in enumerate(tqdm(train_loader)):
                 log = self.update(batch, task_name)
-                print("Training loss:", log['Training Loss'])
-                # if i % 10 == 9:
-                #     checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i)
-                #     torch.save(self.model, checkpt)
+                if i % 100 == 0:
+                    print("Iter", i, "Training loss:", log['Training Loss'])
+                if i == len(train_loader) // 2:     # save at halfway point
+                    checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i)
+                    torch.save(self.model, checkpt)
             torch.save(self.model, path)
 
 
