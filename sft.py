@@ -54,9 +54,9 @@ class SFT:
                 log = self.update(batch, task_name)
                 if i % 100 == 0:
                     print("Iter", i, "Training loss:", log['Training Loss'])
-                # if i == len(train_loader) // 2:     # save at halfway point
-                #     checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i)
-                #     torch.save(self.model, checkpt)
+                if i == len(train_loader) // 2:     # save at halfway point
+                    checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i)
+                    torch.save(self.model, checkpt)
             torch.save(self.model, path)
 
 
