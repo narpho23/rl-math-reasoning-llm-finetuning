@@ -46,7 +46,7 @@ class SFT:
         else:
             raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
 
-    def finetune(self, train_loader, task_name):
+    def finetune(self, train_loader, task_name, num_saves=5):
         for epoch in range(self.num_epochs):
             print("Epoch:", epoch)
             path = "saved_models/sft_" + task_name + "_epoch_" + str(epoch)
@@ -54,9 +54,9 @@ class SFT:
                 log = self.update(batch, task_name)
                 if i % 100 == 0:
                     print("Iter", i, "Training loss:", log['Training Loss'])
-                if i == len(train_loader) // 2:     # save at halfway point
-                    checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i)
-                    torch.save(self.model, checkpt)
+                if i % len(train_loader) // num_saves == 0 and i > 0:     # make checkpoints
+                    checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i) + ".pth"
+                    torch.save(self.model.state_dict(), checkpt)
             torch.save(self.model, path)
 
 
