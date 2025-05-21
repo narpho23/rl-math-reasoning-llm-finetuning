@@ -6,6 +6,7 @@ import torch.nn.functional as F
 from dataloader import DatasetLoader224R
 from peft import get_peft_model
 from peft import LoraConfig, TaskType
+from tensor
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -49,7 +50,7 @@ class SFT:
     def finetune(self, train_loader, task_name, num_saves=5):
         for epoch in range(self.num_epochs):
             print("Epoch:", epoch)
-            path = "saved_models/sft_" + task_name + "_epoch_" + str(epoch)
+            path = "saved_models/sft_" + task_name + "_epoch_" + str(epoch) + ".pt"
             for i, batch in enumerate(tqdm(train_loader)):
                 log = self.update(batch, task_name)
                 if i % 100 == 0:
