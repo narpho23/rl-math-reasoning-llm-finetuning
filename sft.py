@@ -48,10 +48,10 @@ class SFT:
         else:
             raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
 
-    def finetune(self, train_loader, task_name, num_saves=5):
+    def finetune(self, train_loader, task_name, num_saves=12):
         run = wandb.init(
             # Set the wandb entity where your project will be logged (generally your team name).
-            entity="cs224r-project",
+            entity="narpho23-stanford-university",
             # Set the wandb project where this run will be logged.
             project="cs224r-project-sft-" + task_name ,
             # Track hyperparameters and run metadata.
@@ -68,7 +68,7 @@ class SFT:
                 log = self.update(batch, task_name)
                 if i % 100 == 0:
                     print("Iter", i, "Training loss:", log['Training Loss'])
-                if i % len(train_loader) // num_saves == 0 and i > 0:     # make checkpoints
+                if i % (len(train_loader) // num_saves) == 0 and i > 0:     # make checkpoints
                     checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i) + ".pth"
                     torch.save(self.model.state_dict(), checkpt)
                 run.log(log)
@@ -86,7 +86,7 @@ if __name__ == '__main__':
     )
     parser.add_argument('--epochs', type=int, default=1)
     parser.add_argument('--batch_size', type=int, default=64)
-    parser.add_argument('--lr', type=int, default=0.001)
+    parser.add_argument('--lr', type=float, default=0.001)
     parser.add_argument('--load_small', default='false', choices=('true', 'false'))
     parser.add_argument('--use_lora', default='false', choices=('true', 'false'))
     args = parser.parse_args()
