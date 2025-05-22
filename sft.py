@@ -32,13 +32,28 @@ class SFT:
         loss = torch.mean(-torch.sum(log_probs, dim=1))
         return loss
 
+    """
+    Why do we shift the mask and labels?
+    Suppose we have the tokens:
+        Prompt: what is the color of your cat
+        Completion: my cat is black
+        Combined: [what, is, the, color, of, your, cat, my, cat, is, black]
+    Then the mask is [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1]
+    We want p(my|what is the color of your cat), p(cat|what is the color of your cat my), etc.
+    When we put the input tokens (which has both prompt and completion) in the model, we get the
+    logits for the next word for each step in the sequence. so if the input is "what is the color of your cat"
+    we want the logit for the token corresponding to "my". This means we need to shift the input tokens
+    to the left. we shift the tokens by the left too because we want to calculate the loss based on the outputs
+    """
     def update(self, data, task):
         if task == 'instruct' or task == 'reason':
             input = data['input_ids'].to(device)
-            ass_mask = data['assistant_masks'].to(device)
+            # ass_mask = data['assistant_masks'].to(device)
+            ass_mask = torch.roll(data['assistant_masks'], -1, dims=1).to(device) # we want to shift the assistant_mask 1s to the left
             output = self.model(input)
             output_logits = output.logits
-            loss = self.nll_loss(output_logits, input, ass_mask) 
+            labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
+            loss = self.nll_loss(output_logits, labels, ass_mask) 
             self.optimizer.zero_grad()
             loss.backward()
             self.optimizer.step()
@@ -47,8 +62,28 @@ class SFT:
             }
         else:
             raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
+        
+    # def update(self, data, task):
+    #     if task == 'instruct' or task == 'reason':
+    #         input = data['input_ids'].to(device)
+    #         ass_mask = data['assistant_masks'].to(device)
+    #         output = self.model(input)
+    #         # output_logits = output.logits
+    #         # loss = self.nll_loss(output_logits, input, ass_mask) 
+    #         for i in range(ass_mask.shape[1]):
+    #             target = input[:,i]
+    #             loss = F.nll_loss(output, target, reduction='none')
 
-    def finetune(self, train_loader, task_name, num_saves=12):
+    #         self.optimizer.zero_grad()
+    #         loss.backward()
+    #         self.optimizer.step()
+    #         return {
+    #             'Training Loss': loss.item(),
+    #         }
+    #     else:
+    #         raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
+
+    def finetune(self, train_loader, task_name, num_saves=5):
         run = wandb.init(
             # Set the wandb entity where your project will be logged (generally your team name).
             entity="narpho23-stanford-university",
