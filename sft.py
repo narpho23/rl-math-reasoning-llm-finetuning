@@ -96,13 +96,13 @@ class SFT:
         for epoch in range(self.num_epochs):
             self.model.train()
             print("Epoch:", epoch)
-            path = "saved_models/sft_" + task_name + "_epoch_" + str(epoch) + ".pt"
+            path = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_epoch_" + str(epoch) + ".pt"
             for i, batch in enumerate(tqdm(train_loader)):
                 log = self.update(batch, task_name)
                 if i % 50 == 0:
                     print("Iter", i, "Training loss:", log['Training Loss'])
                 if i % (len(train_loader) // num_saves) == 0 and i > 0:     # make checkpoints
-                    checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i) + ".pth"
+                    checkpt = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_checkpoint_" + str(i) + ".pth"
                     torch.save(self.model.state_dict(), checkpt)
                 run.log(log)
             torch.save(self.model.state_dict(), path)
@@ -113,7 +113,7 @@ class SFT:
                 log = self.evaluate(batch, task_name)
                 valid_loss += log['Validation Loss']
             valid_loss /= len(eval_loader)
-            print("Epoch", i, "Avg validation loss:", valid_loss.item())
+            print("Epoch", epoch, "Avg validation loss:", valid_loss.item())
         run.finish()
 
 
@@ -126,6 +126,7 @@ if __name__ == '__main__':
         choices=('instruct', 'reason')
     )
     parser.add_argument('--epochs', type=int, default=1)
+    parser.add_argument('--num_saves', type=int, default=5)
     parser.add_argument('--batch_size', type=int, default=64)
     parser.add_argument('--lr', type=float, default=0.001)
     parser.add_argument('--load_small', default='false', choices=('true', 'false'))
@@ -146,4 +147,4 @@ if __name__ == '__main__':
     sft = SFT(lr=args.lr, epochs=args.epochs)
     train_loader = dataset_loader.load_dataset(dataset_name, "train", args.batch_size, load_small, use_lora)
     eval_loader = dataset_loader.load_dataset(dataset_name, "test", args.batch_size, load_small, use_lora)
-    sft.finetune(train_loader, eval_loader, task_name)
+    sft.finetune(train_loader, eval_loader, task_name, args.num_saves)
