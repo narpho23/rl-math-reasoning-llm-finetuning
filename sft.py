@@ -63,27 +63,24 @@ class SFT:
         else:
             raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
         
-    # def update(self, data, task):
-    #     if task == 'instruct' or task == 'reason':
-    #         input = data['input_ids'].to(device)
-    #         ass_mask = data['assistant_masks'].to(device)
-    #         output = self.model(input)
-    #         # output_logits = output.logits
-    #         # loss = self.nll_loss(output_logits, input, ass_mask) 
-    #         for i in range(ass_mask.shape[1]):
-    #             target = input[:,i]
-    #             loss = F.nll_loss(output, target, reduction='none')
 
-    #         self.optimizer.zero_grad()
-    #         loss.backward()
-    #         self.optimizer.step()
-    #         return {
-    #             'Training Loss': loss.item(),
-    #         }
-    #     else:
-    #         raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
+    def evaluate(self, data, task):
+        if task == 'instruct' or task == 'reason':
+            input = data['input_ids'].to(device)
+            # ass_mask = data['assistant_masks'].to(device)
+            ass_mask = torch.roll(data['assistant_masks'], -1, dims=1).to(device) # we want to shift the assistant_mask 1s to the left
+            output = self.model(input)
+            output_logits = output.logits
+            labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
+            loss = self.nll_loss(output_logits, labels, ass_mask) 
+            return {
+                'Validation Loss': loss.item(),
+            }
+        else:
+            raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
 
-    def finetune(self, train_loader, task_name, num_saves=5):
+
+    def finetune(self, train_loader, eval_loader, task_name, num_saves=5):
         run = wandb.init(
             # Set the wandb entity where your project will be logged (generally your team name).
             entity="narpho23-stanford-university",
@@ -97,6 +94,7 @@ class SFT:
             },
         )
         for epoch in range(self.num_epochs):
+            self.model.train()
             print("Epoch:", epoch)
             path = "saved_models/sft_" + task_name + "_epoch_" + str(epoch) + ".pt"
             for i, batch in enumerate(tqdm(train_loader)):
@@ -108,6 +106,14 @@ class SFT:
                     torch.save(self.model.state_dict(), checkpt)
                 run.log(log)
             torch.save(self.model.state_dict(), path)
+            
+            self.model.eval()
+            valid_loss = torch.zeros((1,))
+            for i, batch in enumerate(tqdm(eval_loader)):
+                log = self.evaluate(batch, task_name)
+                valid_loss += log['Validation Loss']
+            valid_loss /= len(eval_loader)
+            print("Epoch", i, "Avg validation loss:", valid_loss.item())
         run.finish()
 
 
@@ -138,5 +144,6 @@ if __name__ == '__main__':
     use_lora = True if args.use_lora == 'true' else False
 
     sft = SFT(lr=args.lr, epochs=args.epochs)
-    train_loader = dataset_loader.load_dataset(dataset_name, args.batch_size, load_small, use_lora)
-    sft.finetune(train_loader, task_name)
+    train_loader = dataset_loader.load_dataset(dataset_name, "train", args.batch_size, load_small, use_lora)
+    eval_loader = dataset_loader.load_dataset(dataset_name, "test", args.batch_size, load_small, use_lora)
+    sft.finetune(train_loader, eval_loader, task_name)

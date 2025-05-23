@@ -113,7 +113,7 @@ class DatasetLoader224R:
     load_small - if true, will only take a small part of the dataset. used here to do small runs to check
                     if everything is working properly
     """
-    def load_dataset(self, dataset_name, batch_size=16, load_small=False, use_lora=False):
+    def load_dataset(self, dataset_name, split="train", batch_size=16, load_small=False, use_lora=False):
         train_ds = None
         if dataset_name == "smoltalk":
             if load_small:
@@ -131,9 +131,9 @@ class DatasetLoader224R:
             return train_dataloader
         elif dataset_name == "warmstart":
             if load_small:
-                train_ds = load_dataset("Asap7772/cog_behav_all_strategies", split="train[:100]")
+                train_ds = load_dataset("Asap7772/cog_behav_all_strategies", split=split+"[:100]")
             else:
-                train_ds = load_dataset("Asap7772/cog_behav_all_strategies", split="train")
+                train_ds = load_dataset("Asap7772/cog_behav_all_strategies", split=split)
             tokenized_dataset = train_ds.map(
                 self.preprocess_warmstart,
                 batched=True,
