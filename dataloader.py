@@ -142,9 +142,34 @@ class DatasetLoader224R:
             tokenized_dataset_pt = tokenized_dataset.with_format("torch")
             train_dataloader = DataLoader(tokenized_dataset_pt, batch_size=batch_size, shuffle=False)
             return train_dataloader
+        # elif dataset_name == "countdown":
+        #     if load_small:
+        #         train_ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[:100]")
+        #     else:
+        #         if train_split:
+        #             train_ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[:350000]")
+        #         elif validation_split:
+        #             train_ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[:350000]")
+        #         elif test_split:
+        #             train_ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[350000:]")
+        #     tokenized_dataset = train_ds.map(
+        #         self.preprocess_warmstart,
+        #         batched=True,
+        #         remove_columns=train_ds.column_names
+        #     )
+        #     tokenized_dataset_pt = tokenized_dataset.with_format("torch")
+        #     train_dataloader = DataLoader(tokenized_dataset_pt, batch_size=batch_size, shuffle=False)
+        #     return train_dataloader
         #
         # add more options here
         #
         else:
             raise ValueError("Please provide a dataset from the following: ['smoltalk', 'ultrafeedback', 'warmstart', 'countdown']")
+        
+
+    def generate_prompt_from_countdown(self, data):
+        target = data['target']
+        nums = data['nums']
+        prompt = f"A conversation between User and Assistant. The user asks a question, and the Assistant solves it. The assistant first thinks about the reasoning process in the mind and then provides the user with the answer.\nUser: Using the numbers [{nums}], create an equation that equals {target}. You can use basic arithmetic operations (+, -, *, /) and each number can only be used once. Show your work in <think> </think> tags. And return the final answer in <answer> </answer> tags, for example <answer> (1 + 2) / 3 </answer>.\nAssistant: Let me solve this step by step."
+        return prompt
 
