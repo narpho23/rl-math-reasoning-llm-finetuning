@@ -101,13 +101,13 @@ class SFT:
             path = "saved_models/sft_" + task_name + "_epoch_" + str(epoch) + ".pt"
             for i, batch in enumerate(tqdm(train_loader)):
                 log = self.update(batch, task_name)
-                if i % 100 == 0:
+                if i % 50 == 0:
                     print("Iter", i, "Training loss:", log['Training Loss'])
                 if i % (len(train_loader) // num_saves) == 0 and i > 0:     # make checkpoints
                     checkpt = "saved_models/sft_" + task_name + "_checkpoint_" + str(i) + ".pth"
                     torch.save(self.model.state_dict(), checkpt)
                 run.log(log)
-            torch.save(self.model, path)
+            torch.save(self.model.state_dict(), path)
         run.finish()
 
 
@@ -137,6 +137,6 @@ if __name__ == '__main__':
     load_small = True if args.load_small == 'true' else False
     use_lora = True if args.use_lora == 'true' else False
 
-    sft = SFT(args.lr)
+    sft = SFT(lr=args.lr, epochs=args.epochs)
     train_loader = dataset_loader.load_dataset(dataset_name, args.batch_size, load_small, use_lora)
     sft.finetune(train_loader, task_name)

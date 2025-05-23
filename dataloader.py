@@ -140,7 +140,7 @@ class DatasetLoader224R:
                 remove_columns=train_ds.column_names
             )
             tokenized_dataset_pt = tokenized_dataset.with_format("torch")
-            train_dataloader = DataLoader(tokenized_dataset_pt, batch_size=batch_size, shuffle=False)
+            train_dataloader = DataLoader(tokenized_dataset_pt, batch_size=batch_size, shuffle=True)
             return train_dataloader
         # elif dataset_name == "countdown":
         #     if load_small:
