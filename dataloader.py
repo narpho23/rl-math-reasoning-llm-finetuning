@@ -108,12 +108,25 @@ class DatasetLoader224R:
         return results
 
 
+    def preprocess_countdown(self, data):
+        target = data['target']
+        nums = data['nums']
+        lengths = [4 for i in range(len(target))]
+        for i, row in enumerate(nums):
+            if len(row) < 4:
+                nums[i].append(-1) # padding
+                lengths[i] -= 1
+            
+        results = {'target': target, 'nums': nums, 'lengths': lengths}
+        return results
+
+
     """
     dataset_name - example: 'smoltalk'
     load_small - if true, will only take a small part of the dataset. used here to do small runs to check
                     if everything is working properly
     """
-    def load_dataset(self, dataset_name, batch_size=16, load_small=False, use_lora=False):
+    def load_dataset(self, dataset_name, split="train", batch_size=16, load_small=False, use_lora=False):
         train_ds = None
         if dataset_name == "smoltalk":
             if load_small:
@@ -131,20 +144,40 @@ class DatasetLoader224R:
             return train_dataloader
         elif dataset_name == "warmstart":
             if load_small:
-                train_ds = load_dataset("Asap7772/cog_behav_all_strategies", split="train[:100]")
+                train_ds = load_dataset("Asap7772/cog_behav_all_strategies", split=split+"[:100]")
             else:
-                train_ds = load_dataset("Asap7772/cog_behav_all_strategies", split="train")
+                train_ds = load_dataset("Asap7772/cog_behav_all_strategies", split=split)
             tokenized_dataset = train_ds.map(
                 self.preprocess_warmstart,
                 batched=True,
                 remove_columns=train_ds.column_names
             )
             tokenized_dataset_pt = tokenized_dataset.with_format("torch")
-            train_dataloader = DataLoader(tokenized_dataset_pt, batch_size=batch_size, shuffle=False)
+            train_dataloader = DataLoader(tokenized_dataset_pt, batch_size=batch_size, shuffle=True)
             return train_dataloader
-        #
+        elif dataset_name == "countdown":
+            if load_small:
+                ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split=split+"[:100]")
+            else:
+                if split == 'train':
+                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[:392000]")
+                elif split == 'val':
+                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[392000:441000]")
+                elif split == 'test':
+                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[441000:]")
+            processed_dataset = ds.map(
+                self.preprocess_countdown,
+                batched=True,
+                remove_columns=ds.column_names
+            )
+            processed_dataset_pt = processed_dataset.with_format("torch")
+            dataloader = DataLoader(processed_dataset_pt, batch_size=batch_size, shuffle=False)
+            return dataloader
+        
         # add more options here
         #
         else:
             raise ValueError("Please provide a dataset from the following: ['smoltalk', 'ultrafeedback', 'warmstart', 'countdown']")
+        
 
+ 
