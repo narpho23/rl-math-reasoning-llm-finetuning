@@ -12,7 +12,7 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 class SFT:
-    def __init__(self, lr=0.005, epochs=1, use_lora=False):
+    def __init__(self, lr=0.005, epochs=1, use_lora=False, use_grad_acc=False, acc_steps=4):
         self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
         self.lr = lr
@@ -22,6 +22,9 @@ class SFT:
             peft_config = LoraConfig(task_type=TaskType.SEQ_2_SEQ_LM, inference_mode=False, r=8, lora_alpha=32, lora_dropout=0.1)
             self.model = get_peft_model(self.model, peft_config)
         # self.dataset_loader = DatasetLoader224R()
+        self.use_grad_acc = use_grad_acc
+        self.acc_steps = acc_steps
+        
 
     def nll_loss(self, logits, index, mask):
         log_probs_all = F.log_softmax(logits, dim=2)
@@ -45,7 +48,7 @@ class SFT:
     we want the logit for the token corresponding to "my". This means we need to shift the input tokens
     to the left. we shift the tokens by the left too because we want to calculate the loss based on the outputs
     """
-    def update(self, data, task):
+    def update(self, data, task, use_grad_acc=False, acc_steps=4, i=None):
         if task == 'instruct' or task == 'reason':
             input = data['input_ids'].to(device)
             # ass_mask = data['assistant_masks'].to(device)
@@ -54,9 +57,15 @@ class SFT:
             output_logits = output.logits
             labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
             loss = self.nll_loss(output_logits, labels, ass_mask) 
-            self.optimizer.zero_grad()
-            loss.backward()
-            self.optimizer.step()
+            if use_grad_acc:
+                loss.backward()
+                if (i + 1) % acc_steps == 0:
+                    self.optimizer.step()
+                    self.optimizer.zero_grad()
+            else:
+                self.optimizer.zero_grad()
+                loss.backward()
+                self.optimizer.step()
             return {
                 'Training Loss': loss.item(),
             }
@@ -98,7 +107,7 @@ class SFT:
             print("Epoch:", epoch)
             path = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_epoch_" + str(epoch) + ".pt"
             for i, batch in enumerate(tqdm(train_loader)):
-                log = self.update(batch, task_name)
+                log = self.update(batch, task_name, self.use_grad_acc, self.acc_steps, i)
                 if i % 50 == 0:
                     print("Iter", i, "Training loss:", log['Training Loss'])
                 if i % (len(train_loader) // num_saves) == 0 and i > 0:     # make checkpoints
@@ -131,6 +140,8 @@ if __name__ == '__main__':
     parser.add_argument('--lr', type=float, default=0.001)
     parser.add_argument('--load_small', default='false', choices=('true', 'false'))
     parser.add_argument('--use_lora', default='false', choices=('true', 'false'))
+    parser.add_argument('--use_grad_acc', default='false', choices=('true', 'false'))
+    parser.add_argument('--acc_steps', type=int, default=4)
     args = parser.parse_args()
 
     dataset_loader = DatasetLoader224R()
@@ -143,8 +154,9 @@ if __name__ == '__main__':
 
     load_small = True if args.load_small == 'true' else False
     use_lora = True if args.use_lora == 'true' else False
+    use_grad_acc = True if args.use_grad_acc == 'true' else False
 
-    sft = SFT(lr=args.lr, epochs=args.epochs)
+    sft = SFT(lr=args.lr, epochs=args.epochs, use_grad_acc=use_grad_acc, acc_steps=args.acc_steps)
     train_loader = dataset_loader.load_dataset(dataset_name, "train", args.batch_size, load_small, use_lora)
     eval_loader = dataset_loader.load_dataset(dataset_name, "test", args.batch_size, load_small, use_lora)
     sft.finetune(train_loader, eval_loader, task_name, args.num_saves)
