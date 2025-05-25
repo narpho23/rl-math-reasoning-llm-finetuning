@@ -15,9 +15,11 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 class RLOO:
-    def __init__(self, model_path, lr=0.005, epochs=1, use_lora=False, use_grad_acc=False, acc_steps=4, k=4, initialize_save=False):
-        self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
+    def __init__(self, model_path, lr=0.005, epochs=1, use_lora=False, use_grad_acc=False, 
+                    acc_steps=4, k=4, initialize_save=False):
+        # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
+        self.model = load_model_with_checkpoint(checkpoint_path)
         self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
         self.config = self.model.config
         self.model_path = model_path

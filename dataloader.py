@@ -133,10 +133,10 @@ class DatasetLoader224R:
         train_ds = None
         if dataset_name == "smoltalk":
             if load_small:
-                train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split="train[:100]")
+                train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split=split+"[:100]")
             else:
                 print("Loading full dataset")
-                train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split="train")
+                train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split=split)
             tokenized_dataset = train_ds.map(
                 self.preprocess_smoltalk,
                 batched=True,
