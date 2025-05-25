@@ -64,13 +64,15 @@ class DatasetLoader224R:
     there are also sometimes content from the 'system' role. We just want the first
     of these pairs (which the TAs said should be fine)
     """
-    def filter_conversation_smoltalk(self, messages):
+    def filter_conversation_smoltalk(self, messages, user_only=False):
         output = []
         for message in messages:
             convo = []
             for line in message:
                 if line['role'] == 'user':
                     convo.append(line)
+                    if user_only:
+                        break
                 elif line['role'] == 'assistant':
                     convo.append(line)
                     break
@@ -83,6 +85,7 @@ class DatasetLoader224R:
     apply_chat_template.
     """
     def preprocess_smoltalk(self, data):
+        data_user = self.filter_conversation_smoltalk(data['messages'], user_only=True)
         data_condensed = self.filter_conversation_smoltalk(data['messages'])
         results = self.tokenizer.apply_chat_template(
             data_condensed, # just first user-assistant interaction

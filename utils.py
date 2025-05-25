@@ -23,8 +23,6 @@ def generate_prompt_from_countdown(batch):
     prompts = []
     for i in range(len(target)):
         prompt = target_nums_to_prompt(target[i], nums[i][:lengths[i]])
-        if lengths[i] == 3:
-            print(prompt)
         prompts.append(prompt)
     return prompts
 
