@@ -33,6 +33,16 @@ def target_nums_to_prompt(target, nums):
     return f"A conversation between User and Assistant. The user asks a question, and the Assistant solves it. The assistant first thinks about the reasoning process in the mind and then provides the user with the answer.\nUser: Using the numbers {nums}, create an equation that equals {target}. You can use basic arithmetic operations (+, -, *, /) and each number can only be used once. Show your work in <think> </think> tags. And return the final answer in <answer> </answer> tags, for example <answer> (1 + 2) / 3 </answer>.\nAssistant: Let me solve this step by step."
 
 
+def load_model_with_checkpoint(checkpoint_path, use_flash_attn=True):
+    state_dict = torch.load(checkpoint_path)
+    if use_flash_attn:
+        model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
+    else:
+        model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
+    model.load_state_dict(state_dict)
+    return model
+
+
 def initial_hf_model_save(path, model, config, tokenizer):
     model.save_pretrained(path)
     config.save_pretrained(path)
