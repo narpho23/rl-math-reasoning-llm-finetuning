@@ -58,6 +58,7 @@ class SFT:
             labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
             loss = self.nll_loss(output_logits, labels, ass_mask) 
             if use_grad_acc:
+                loss /= acc_steps
                 loss.backward()
                 if (i + 1) % acc_steps == 0:
                     self.optimizer.step()
@@ -113,6 +114,15 @@ class SFT:
                 if i % (len(train_loader) // num_saves) == 0 and i > 0:     # make checkpoints
                     checkpt = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_checkpoint_" + str(i) + ".pth"
                     torch.save(self.model.state_dict(), checkpt)
+
+                    # self.model.eval()
+                    # valid_loss = torch.zeros((1,))
+                    # for i, batch in enumerate(tqdm(eval_loader)):
+                    #     log_eval = self.evaluate(batch, task_name)
+                    #     valid_loss += log_eval['Validation Loss']
+                    # valid_loss /= len(eval_loader)
+                    # print("Epoch", epoch, "Avg validation loss:", valid_loss.item())
+                    # log['Validation Loss'] = valid_loss.item()
                 run.log(log)
             torch.save(self.model.state_dict(), path)
             
@@ -123,6 +133,7 @@ class SFT:
                 valid_loss += log['Validation Loss']
             valid_loss /= len(eval_loader)
             print("Epoch", epoch, "Avg validation loss:", valid_loss.item())
+            run.log({'Validation Loss': valid_loss.item()})
         run.finish()
 
 
