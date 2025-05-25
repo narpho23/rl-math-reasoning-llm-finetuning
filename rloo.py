@@ -1,0 +1,207 @@
+from vllm import LLM, SamplingParams
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+import torch.optim as optim
+from tqdm import tqdm
+import torch.nn.functional as F
+from dataloader import DatasetLoader224R
+from peft import get_peft_model
+from peft import LoraConfig, TaskType
+import wandb
+from evaluation_countdown import compute_score
+from utils import generate_samples_from_prompts_vllm, generate_prompt_from_countdown, initial_hf_model_save
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+
+class RLOO:
+    def __init__(self, model_path, lr=0.005, epochs=1, use_lora=False, use_grad_acc=False, acc_steps=4, k=4, initialize_save=False):
+        self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
+        # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
+        self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
+        self.config = self.model.config
+        self.model_path = model_path
+        if initialize_save:
+            initial_hf_model_save(self.model_path, self.model, self.config, self.tokenizer)
+
+        self.lr = lr
+        self.optimizer = optim.Adam(self.model.parameters(), lr=self.lr)
+        self.num_epochs = epochs
+        if use_lora:
+            peft_config = LoraConfig(task_type=TaskType.SEQ_2_SEQ_LM, inference_mode=False, r=8, lora_alpha=32, lora_dropout=0.1)
+            self.model = get_peft_model(self.model, peft_config)
+        self.use_grad_acc = use_grad_acc
+        self.acc_steps = acc_steps
+        self.k = k
+
+
+    def calculate_completion_rewards(self, completions):
+        R = torch.zeros(len(completions))
+        for i, comp in completions:
+            R[i] = compute_score(comp)
+        rhs = (R.T).repeat((len(completions), 1))
+        rhs.fill_diagonal_(0)
+        means = torch.mean(rhs, dim=1)
+        return R - means
+    
+
+    def nll_loss(self, logits, index, mask):
+        log_probs_all = F.log_softmax(logits, dim=2)
+        log_probs = torch.gather(log_probs_all, dim=2, index=index.unsqueeze(2)).squeeze(2)
+        log_probs = log_probs * mask        # zero out all the query tokens
+        loss = torch.mean(-torch.sum(log_probs, dim=1))
+        return loss
+
+
+    def tokenize_query(self, prompt):
+        tokens_query = self.tokenizer(prompt, truncation=True, padding=True, max_length=256, return_tensors="pt")
+        return tokens_query
+
+   
+    def tokenize_completion(self, tokens_query, completion):
+        tokens_completion = self.tokenizer(completion, truncation=True, padding=True, max_length=1024, return_tensors="pt")
+        input_ids = torch.hstack((tokens_query['input_ids'], tokens_completion['input_ids']))
+        query_attention_mask = torch.zeros(tokens_query['attention_mask'].shape, dtype=int)        # we want to mask out all query tokens for loss
+        attention_mask = torch.hstack((query_attention_mask, tokens_completion['attention_mask']))
+        results = {'input_ids': input_ids, 'assistant_masks': attention_mask}
+        return results
+
+
+    """
+    Note that batch_size == number of prompts used
+    """
+    def update(self, data, use_grad_acc=False, acc_steps=4, i=None):        
+        prompts = generate_prompt_from_countdown(data)
+        # note that completions is a list of k lists of batch_size completions
+        completions = generate_samples_from_prompts_vllm(prompts, self.model_path, self.num_samples, self.sampling_params)
+        tokens_query = self.tokenize_query(prompts) # do this just once
+        
+        # we'll just calculate all the rewards once
+        rewards = self.calculate_completion_rewards(completions)
+
+        # we have to iterate over each sample
+        for i in range(self.k):
+            sample_i = self.tokenize_prompt_and_completion(tokens_query, completions[i]).to(device)
+            input = sample_i['input_ids']
+            ass_mask = torch.roll(sample_i['assistant_masks'], -1, dims=1).to(device) # we want to shift the assistant_mask 1s to the left
+            output = self.model(input)
+            output_logits = output.logits
+            labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
+            loss = -(1 / self.k) * rewards[i] * self.nll_loss(output_logits, labels, ass_mask) 
+            if use_grad_acc:
+                loss /= acc_steps
+            loss.backward()
+
+        if use_grad_acc:
+            if (i + 1) % acc_steps == 0:
+                self.optimizer.step()
+                self.optimizer.zero_grad()
+                self.model.save_pretrained(self.model_path)
+                self.model.load_pretrained(self.model_path)
+        else:
+            self.optimizer.step()
+            self.optimizer.zero_grad()
+            self.model.save_pretrained(self.model_path)
+            self.model.load_pretrained(self.model_path)
+        return {
+            'Training Loss': loss.item(),
+        }
+    # else:
+    #     raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
+        
+
+    def evaluate(self, data, task):
+        if task == 'instruct' or task == 'reason':
+            input = data['input_ids'].to(device)
+            # ass_mask = data['assistant_masks'].to(device)
+            ass_mask = torch.roll(data['assistant_masks'], -1, dims=1).to(device) # we want to shift the assistant_mask 1s to the left
+            output = self.model(input)
+            output_logits = output.logits
+            labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
+            loss = self.nll_loss(output_logits, labels, ass_mask) 
+            return {
+                'Validation Loss': loss.item(),
+            }
+        else:
+            raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
+
+
+    def finetune(self, train_loader, eval_loader, task_name, num_saves=5):
+        run = wandb.init(
+            # Set the wandb entity where your project will be logged (generally your team name).
+            entity="narpho23-stanford-university",
+            # Set the wandb project where this run will be logged.
+            project="cs224r-project-sft-" + task_name ,
+            # Track hyperparameters and run metadata.
+            config={
+                "learning_rate": self.lr,
+                "architecture": "Qwen2.5-0.5B",
+                "epochs": self.num_epochs,
+            },
+        )
+        for epoch in range(self.num_epochs):
+            self.model.train()
+            print("Epoch:", epoch)
+            path = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_epoch_" + str(epoch) + ".pt"
+            for i, batch in enumerate(tqdm(train_loader)):
+                log = self.update(batch, task_name, self.use_grad_acc, self.acc_steps, i)
+                if i % 50 == 0:
+                    print("Iter", i, "Training loss:", log['Training Loss'])
+                if i % (len(train_loader) // num_saves) == 0 and i > 0:     # make checkpoints
+                    checkpt = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_checkpoint_" + str(i) + ".pth"
+                    torch.save(self.model.state_dict(), checkpt)
+                run.log(log)
+            torch.save(self.model.state_dict(), path)
+            
+            self.model.eval()
+            valid_loss = torch.zeros((1,))
+            for i, batch in enumerate(tqdm(eval_loader)):
+                log = self.evaluate(batch, task_name)
+                valid_loss += log['Validation Loss']
+            valid_loss /= len(eval_loader)
+            print("Epoch", epoch, "Avg validation loss:", valid_loss.item())
+        run.finish()
+
+
+
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--task',
+        default='instruct',
+        choices=('instruct', 'reason')
+    )
+    parser.add_argument('--epochs', type=int, default=1)
+    parser.add_argument('--num_saves', type=int, default=5)
+    parser.add_argument('--batch_size', type=int, default=64)
+    parser.add_argument('--lr', type=float, default=0.001)
+    parser.add_argument('--load_small', default='false', choices=('true', 'false'))
+    parser.add_argument('--use_lora', default='false', choices=('true', 'false'))
+    parser.add_argument('--use_grad_acc', default='false', choices=('true', 'false'))
+    parser.add_argument('--init_save', default='false', choices=('true', 'false'))
+    parser.add_argument('--acc_steps', type=int, default=4)
+    parser.add_argument('--model_path')
+    args = parser.parse_args()
+
+    dataset_loader = DatasetLoader224R()
+    task_name = args.task
+    # if task_name == 'instruct':
+    #     dataset_name = 'smoltalk'
+    # else:
+    #     dataset_name = 'warmstart'
+
+    dataset_name = "countdown"
+
+    # print(task_name)
+
+    load_small = True if args.load_small == 'true' else False
+    use_lora = True if args.use_lora == 'true' else False
+    use_grad_acc = True if args.use_grad_acc == 'true' else False
+    init_save = True if args.init_save == 'true' else False
+
+    RLOO = RLOO(args.model_path, lr=args.lr, epochs=args.epochs, use_grad_acc=use_grad_acc, 
+               acc_steps=args.acc_steps, k=args.k, initialize_save=init_save)
+    # model_path, lr=0.005, epochs=1, use_lora=False, use_grad_acc=False, acc_steps=4, k=4, initialize_save=init_save
+    train_loader = dataset_loader.load_dataset(dataset_name, "train", args.batch_size, load_small, use_lora)
+    eval_loader = dataset_loader.load_dataset(dataset_name, "test", args.batch_size, load_small, use_lora)
+    RLOO.finetune(train_loader, eval_loader, task_name, args.num_saves)
