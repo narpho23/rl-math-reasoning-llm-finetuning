@@ -1,5 +1,9 @@
 import torch
-from vllm import LLM, SamplingParams
+# from vllm import LLM, SamplingParams
+from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
 
 
 """
@@ -58,10 +62,10 @@ vllm expects prompts to be strings, not input_ids
 You need to save the huggingface model in a directory first, which in
 this function is `model_path`. 
 """
-def generate_samples_from_prompts_vllm(prompts, model_path, num_samples, sampling_params, gpu_memory_utilization=0.9):
-    llm = LLM(model=model_path, gpu_memory_utilization=gpu_memory_utilization, max_model_len=1024, max_num_seqs=1)
-    completions = []
-    for _ in range(num_samples):
-        completion = llm.generate(prompts, sampling_params)
-        completions.append(completion)
-    return completions
+# def generate_samples_from_prompts_vllm(prompts, model_path, num_samples, sampling_params, gpu_memory_utilization=0.9):
+#     llm = LLM(model=model_path, gpu_memory_utilization=gpu_memory_utilization, max_model_len=1024, max_num_seqs=1)
+#     completions = []
+#     for _ in range(num_samples):
+#         completion = llm.generate(prompts, sampling_params)
+#         completions.append(completion)
+#     return completions
