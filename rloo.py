@@ -1,6 +1,6 @@
 from vllm import LLM, SamplingParams
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
 import torch.optim as optim
 from tqdm import tqdm
 import torch.nn.functional as F
@@ -9,23 +9,21 @@ from peft import get_peft_model
 from peft import LoraConfig, TaskType
 import wandb
 from evaluation_countdown import compute_score
-from utils import generate_samples_from_prompts_vllm, generate_prompt_from_countdown, initial_hf_model_save
+from utils import generate_samples_from_prompts_vllm, generate_prompt_from_countdown, initial_hf_model_save, load_model_with_checkpoint, generate_samples_from_prompts_hf
+import concurrent.futures
+
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
-class RLOO:
-    def __init__(self, model_path, lr=0.005, epochs=1, use_lora=False, use_grad_acc=False, 
-                    acc_steps=4, k=4, initialize_save=False):
+class RLOO_HF:
+    def __init__(self, checkpoint_path, lr=0.005, epochs=1, use_lora=False, use_grad_acc=False, 
+                    acc_steps=4, k=4):
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
         self.model = load_model_with_checkpoint(checkpoint_path)
+        self.model = torch.compile(self.model)
         self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
-        self.config = self.model.config
-        self.model_path = model_path
-        if initialize_save:
-            initial_hf_model_save(self.model_path, self.model, self.config, self.tokenizer)
-
         self.lr = lr
         self.optimizer = optim.Adam(self.model.parameters(), lr=self.lr)
         self.num_epochs = epochs
@@ -35,6 +33,16 @@ class RLOO:
         self.use_grad_acc = use_grad_acc
         self.acc_steps = acc_steps
         self.k = k
+
+        self.gen_config = GenerationConfig(
+            do_sample=True,
+            temperature=0.7,
+            top_p=0.9,
+            top_k=50,
+            max_new_tokens=1024,
+            repetition_penalty=1.2
+        )
+        self.model.generation_config = self.gen_config
 
 
     def calculate_completion_rewards(self, completions):
@@ -67,23 +75,41 @@ class RLOO:
         attention_mask = torch.hstack((query_attention_mask, tokens_completion['attention_mask']))
         results = {'input_ids': input_ids, 'assistant_masks': attention_mask}
         return results
+    
+
+    """
+    Given the tokenized output of the prompts, generates a completion for each
+    one, returned as input_ids
+    """
+    def generate_completion(self, prompt_tokens):
+        with torch.no_grad():
+            outputs = self.model.generate(prompt_tokens['input_ids'], attention_mask=prompt_tokens['attention_mask'])
+            # return outputs
+            return [self.tokenizer.decode(out, skip_special_tokens=True) for out in outputs]
+
+
+    def generate_samples_from_prompts_hf(self, prompts, num_samples):
+        completions = []
+        for _ in range(num_samples):
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+                completions = [executor.submit(self.generate_text, prompts) for _ in range(num_samples)]
+        return completions
 
 
     """
     Note that batch_size == number of prompts used
+
+    For RLOO_HF, we expect data to be tokenized.
     """
-    def update(self, data, use_grad_acc=False, acc_steps=4, i=None):        
-        prompts = generate_prompt_from_countdown(data)
+    def update(self, data, use_grad_acc=False, acc_steps=4, i=None):
         # note that completions is a list of k lists of batch_size completions
-        completions = generate_samples_from_prompts_vllm(prompts, self.model_path, self.num_samples, self.sampling_params)
-        tokens_query = self.tokenize_query(prompts) # do this just once
-        
+        completions = generate_samples_from_prompts_hf(data, self.model_path, self.num_samples, self.sampling_params)        
         # we'll just calculate all the rewards once
         rewards = self.calculate_completion_rewards(completions)
 
         # we have to iterate over each sample
         for i in range(self.k):
-            sample_i = self.tokenize_prompt_and_completion(tokens_query, completions[i]).to(device)
+            sample_i = self.tokenize_prompt_and_completion(data, completions[i]).to(device)
             input = sample_i['input_ids']
             ass_mask = torch.roll(sample_i['assistant_masks'], -1, dims=1).to(device) # we want to shift the assistant_mask 1s to the left
             output = self.model(input)
@@ -98,13 +124,9 @@ class RLOO:
             if (i + 1) % acc_steps == 0:
                 self.optimizer.step()
                 self.optimizer.zero_grad()
-                self.model.save_pretrained(self.model_path)
-                self.model.load_pretrained(self.model_path)
         else:
             self.optimizer.step()
             self.optimizer.zero_grad()
-            self.model.save_pretrained(self.model_path)
-            self.model.load_pretrained(self.model_path)
         return {
             'Training Loss': loss.item(),
         }
@@ -169,10 +191,10 @@ class RLOO:
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument('--task',
-        default='instruct',
-        choices=('instruct', 'reason')
-    )
+    # parser.add_argument('--task',
+    #     default='instruct',
+    #     choices=('instruct', 'reason')
+    # )
     parser.add_argument('--epochs', type=int, default=1)
     parser.add_argument('--num_saves', type=int, default=5)
     parser.add_argument('--batch_size', type=int, default=64)
@@ -183,14 +205,11 @@ if __name__ == '__main__':
     parser.add_argument('--init_save', default='false', choices=('true', 'false'))
     parser.add_argument('--acc_steps', type=int, default=4)
     parser.add_argument('--model_path')
+    parser.add_argument('-checkpoint_path')
     args = parser.parse_args()
 
     dataset_loader = DatasetLoader224R()
-    task_name = args.task
-    # if task_name == 'instruct':
-    #     dataset_name = 'smoltalk'
-    # else:
-    #     dataset_name = 'warmstart'
+    task_name = 'reason'
 
     dataset_name = "countdown"
 
@@ -201,9 +220,8 @@ if __name__ == '__main__':
     use_grad_acc = True if args.use_grad_acc == 'true' else False
     init_save = True if args.init_save == 'true' else False
 
-    RLOO = RLOO(args.model_path, lr=args.lr, epochs=args.epochs, use_grad_acc=use_grad_acc, 
+    RLOO = RLOO_HF(args.checkpoint_path, lr=args.lr, epochs=args.epochs, use_grad_acc=use_grad_acc, 
                acc_steps=args.acc_steps, k=args.k, initialize_save=init_save)
-    # model_path, lr=0.005, epochs=1, use_lora=False, use_grad_acc=False, acc_steps=4, k=4, initialize_save=init_save
     train_loader = dataset_loader.load_dataset(dataset_name, "train", args.batch_size, load_small, use_lora)
     eval_loader = dataset_loader.load_dataset(dataset_name, "test", args.batch_size, load_small, use_lora)
     RLOO.finetune(train_loader, eval_loader, task_name, args.num_saves)
