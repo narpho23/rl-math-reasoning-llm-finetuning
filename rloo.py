@@ -156,7 +156,7 @@ class RLOO_HF:
             # Set the wandb entity where your project will be logged (generally your team name).
             entity="narpho23-stanford-university",
             # Set the wandb project where this run will be logged.
-            project="cs224r-project-sft-" + task_name ,
+            project="cs224r-project-rloo-" + task_name ,
             # Track hyperparameters and run metadata.
             config={
                 "learning_rate": self.lr,
@@ -167,13 +167,13 @@ class RLOO_HF:
         for epoch in range(self.num_epochs):
             self.model.train()
             print("Epoch:", epoch)
-            path = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_epoch_" + str(epoch) + ".pt"
+            path = "saved_models/rloo_" + task_name + "_lr_" + str(self.lr) + "_epoch_" + str(epoch) + ".pt"
             for i, batch in enumerate(tqdm(train_loader)):
                 log = self.update(batch, task_name, self.use_grad_acc, self.acc_steps, i)
                 if i % 50 == 0:
                     print("Iter", i, "Training loss:", log['Training Loss'])
                 if i % (len(train_loader) // num_saves) == 0 and i > 0:     # make checkpoints
-                    checkpt = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_checkpoint_" + str(i) + ".pth"
+                    checkpt = "saved_models/rloo_" + task_name + "_lr_" + str(self.lr) + "_checkpoint_" + str(i) + ".pth"
                     torch.save(self.model.state_dict(), checkpt)
                 run.log(log)
             torch.save(self.model.state_dict(), path)
