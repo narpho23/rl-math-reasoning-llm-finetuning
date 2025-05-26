@@ -69,7 +69,7 @@ class RLOO_HF:
         return tokens_query
 
    
-    def tokenize_completion(self, tokens_query, completion):
+    def tokenize_prompt_and_completion(self, tokens_query, completion):
         tokens_completion = self.tokenizer(completion, truncation=True, padding=True, max_length=1024, return_tensors="pt")
         input_ids = torch.hstack((tokens_query['input_ids'], tokens_completion['input_ids']))
         query_attention_mask = torch.zeros(tokens_query['attention_mask'].shape, dtype=int)        # we want to mask out all query tokens for loss
@@ -137,13 +137,24 @@ class RLOO_HF:
 
     def evaluate(self, data, task):
         if task == 'instruct' or task == 'reason':
-            input = data['input_ids'].to(device)
-            # ass_mask = data['assistant_masks'].to(device)
-            ass_mask = torch.roll(data['assistant_masks'], -1, dims=1).to(device) # we want to shift the assistant_mask 1s to the left
-            output = self.model(input)
-            output_logits = output.logits
-            labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
-            loss = self.nll_loss(output_logits, labels, ass_mask) 
+            completions = generate_samples_from_prompts_hf(data, self.model_path, self.num_samples, self.sampling_params)        
+            # we'll just calculate all the rewards once
+            rewards = self.calculate_completion_rewards(completions)
+
+            # we have to iterate over each sample
+            for i in range(self.k):
+                sample_i = self.tokenize_prompt_and_completion(data, completions[i]).to(device)
+                input = sample_i['input_ids']
+                ass_mask = torch.roll(sample_i['assistant_masks'], -1, dims=1).to(device) # we want to shift the assistant_mask 1s to the left
+                output = self.model(input)
+                output_logits = output.logits
+                labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
+                loss = -(1 / self.k) * rewards[i] * self.nll_loss(output_logits, labels, ass_mask) 
+                if use_grad_acc:
+                    loss /= acc_steps
+                loss.backward()
+
+
             return {
                 'Validation Loss': loss.item(),
             }
@@ -226,3 +237,5 @@ if __name__ == '__main__':
     train_loader = dataset_loader.load_dataset(dataset_name, "train", args.batch_size, load_small, use_lora)
     eval_loader = dataset_loader.load_dataset(dataset_name, "test", args.batch_size, load_small, use_lora)
     RLOO.finetune(train_loader, eval_loader, task_name, args.num_saves)
+
+    # python rloo.py --batch_size 1 --lr 1e-5 --use_grad_acc true --epochs 1 --checkpoint_path /home/ubuntu/cs224r-final-project/sft_models/sft_reason_lr_1e-05_epoch_7.pt 
