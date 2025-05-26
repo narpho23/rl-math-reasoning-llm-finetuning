@@ -139,8 +139,11 @@ class DatasetLoader224R:
     def preprocess_countdown_tokenize(self, data):
         target = data['target']
         nums = data['nums']
-        prompts = target_nums_to_prompt(target, nums)
+        prompts = []
+        for i in range(len(target)):
+            prompts.append(target_nums_to_prompt(target[i], nums[i]))
         tokens_query = self.tokenizer(prompts, truncation=True, padding=True, max_length=256, return_tensors="pt")
+        # print(tokens_query)
         return tokens_query
 
 
@@ -184,10 +187,10 @@ class DatasetLoader224R:
             else:
                 if split == 'train':
                     # ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[:392000]")
-                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[:5000]")
+                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[:2000]")
                 elif split == 'val':
                     # ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[392000:441000]")
-                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[5000:6000]")
+                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[2000:2100]")
                 elif split == 'test':
                     # ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[441000:]")
                     ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[6000:7000]")
