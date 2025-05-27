@@ -11,7 +11,7 @@ import wandb
 # from evaluation_countdown import compute_score
 from countdown import compute_score
 # from utils import generate_samples_from_prompts_vllm, generate_prompt_from_countdown, initial_hf_model_save, load_model_with_checkpoint, generate_samples_from_prompts_hf
-from utils import generate_prompt_from_countdown, initial_hf_model_save, load_model_with_checkpoint
+from utils import generate_prompt_from_countdown, initial_hf_model_save, load_model_with_checkpoint, get_ground_truth
 import concurrent.futures
 
 
@@ -23,7 +23,7 @@ class RLOO_HF:
                     acc_steps=4, k=4):
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
-        self.model = load_model_with_checkpoint(checkpoint_path, use_flash_attn=False)
+        self.model = load_model_with_checkpoint(checkpoint_path, use_flash_attn=False).to(device)
         # self.model = torch.compile(self.model)
         self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
         self.lr = lr
@@ -48,20 +48,40 @@ class RLOO_HF:
         self.model.generation_config = self.gen_config
 
     """
-    Given a list of completions (as strings), returns the weighted rewards
-    for each of them, returning them as a pytorch array of size num_completions
-
-    target = ground_truth['target']
-    numbers = ground_truth['numbers']
+    How this function works:
+        - R is the array that contains the rewards of each sampled completion
+            - in this case, it should be of size k
+        - after filling out R, we transpose it and repeat it k times. 
+            - call this matrix rhs
+        - now, we zero out the diagonals, then take the mean of each row. Note
+            now that we have a list of means of every other reward for each idx
+        - now, we just subtract it.
     """
-    def calculate_completion_rewards(self, query, completions):
+    def calculate_completion_rewards_single(self, ground_truth, completions):
         R = torch.zeros(len(completions))
         for i, comp in enumerate(completions):
-            R[i] = compute_score(comp)
+            R[i] = compute_score(comp, ground_truth)
         rhs = (R.T).repeat((len(completions), 1))
         rhs.fill_diagonal_(0)
         means = torch.mean(rhs, dim=1)
         return R - means
+    
+
+    """
+    Given a list of completions (as strings), returns the weighted rewards
+    for each of them, returning them as a pytorch array of size num_completions
+
+    RECALL: completions is a list of `k` lists of `batch` completions
+    """
+    def calculate_completion_rewards(self, ground_truths, completions):
+        k = len(completions)
+        batch_size = len(completions[0])
+        R_all = torch.zeros((batch_size, k))       # len(completions) == k
+        for batch_idx in range(batch_size):
+            completions_batch = [completions[i][batch_idx] for i in range(k)]
+            R_i = self.calculate_completion_rewards_single(ground_truths[batch_idx], completions_batch)
+            R_all[batch_idx, :] = R_i
+        return R_all
     
 
     """
@@ -73,6 +93,18 @@ class RLOO_HF:
         log_probs = log_probs * mask        # zero out all the query tokens
         loss = torch.mean(-torch.sum(log_probs, dim=1))
         return loss
+
+    """
+    Computes the nll loss given logits from forward pass output
+
+    Similar to regular nll_loss, but we're not doing a mean over the batches
+    """
+    def nll_loss_all(self, logits, index, mask):
+        log_probs_all = F.log_softmax(logits, dim=2)
+        log_probs = torch.gather(log_probs_all, dim=2, index=index.unsqueeze(2)).squeeze(2)
+        log_probs = log_probs * mask        # zero out all the query tokens
+        loss_all = -torch.sum(log_probs, dim=1)
+        return loss_all
 
     """
     Given a set of prompts (as strings), returns the tokens
@@ -107,41 +139,12 @@ class RLOO_HF:
 
 
     def generate_samples_from_prompts_hf(self, prompts, num_samples):
-        # completions = []
-        # for _ in range(num_samples):
-        #     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-        #         futures = [executor.submit(self.generate_completion, prompts) for _ in range(num_samples)]
-        # completion_ids = [f.result() for f in futures]
-        # # return completions
-        # return completion_ids
-
+        # TODO: parallelize sampling
         completion_ids = [self.generate_completion(prompts) for _ in range(num_samples)]
-        # for _ in range(num_samples):
-        #     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
-        #         futures = [executor.submit(self.generate_completion, prompts) for _ in range(num_samples)]
-        # completion_ids = [f.result() for f in futures]
-        # return completions
         return completion_ids
 
-    """
-    Note that batch_size == number of prompts used
 
-    For RLOO_HF, we expect data to be tokenized.
-    """
-    def update(self, data, task_name, use_grad_acc=False, acc_steps=4, i=None):
-        # data.to(device)
-        # print(data)
-        # note that completions is a list of k lists of batch_size completions
-        # completions = generate_samples_from_prompts_hf(data, self.model_path, self.num_samples, self.sampling_params)        
-        completions_ids = self.generate_samples_from_prompts_hf(data, self.k)[0]
-        print(completions_ids)
-        completions = self.tokenizer.batch_decode(completions_ids)     
-        # we'll just calculate all the rewards once
-        rewards = self.calculate_completion_rewards(completions)
-        print(rewards)
-
-        total_loss = torch.zero((1,))
-        # we have to iterate over each sample
+    def compute_loss(self, data, completions, rewards):
         for i in range(self.k):
             sample_i = self.tokenize_prompt_and_completion(data, completions[i]).to(device)
             input = sample_i['input_ids']
@@ -149,11 +152,35 @@ class RLOO_HF:
             output = self.model(input)
             output_logits = output.logits
             labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
-            loss = -(1 / self.k) * rewards[i] * self.nll_loss(output_logits, labels, ass_mask) 
-            total_loss += loss
-            if use_grad_acc:
-                loss /= acc_steps
-            loss.backward()
+            # note, nll_loss is already negative, so we don't negate it again
+            # expect rewards[:, i] and nll_loss to be of shape (batch,)
+            # because we're scaling it by (1/k), i think we should just be able to add it
+            total_loss += (1 / self.k) * rewards[:, i] * self.nll_loss_all(output_logits, labels, ass_mask) 
+        loss = total_loss.mean()    # take mean over batches
+        return loss
+
+
+    """
+    Note that batch_size == number of prompts used
+
+    For RLOO_HF, we expect data to be tokenized.
+    """
+    def update(self, data, task_name, use_grad_acc=False, acc_steps=4, i=None):
+        prompts = generate_prompt_from_countdown(data)  # these are a list of strings
+        ground_truths = get_ground_truth(data)
+        prompt_tokens = self.tokenizer(prompts, truncation=True, padding=True, max_length=256, return_tensors="pt")
+
+
+        # note that completions is a list of k lists of batch_size completions
+        completions_ids = self.generate_samples_from_prompts_hf(prompt_tokens, self.k)
+        completions = [self.tokenizer.batch_decode(completions_ids[i]) for i in range(len(completions_ids))]
+        rewards = self.calculate_completion_rewards(completions, ground_truths)    # we'll just calculate all the rewards once
+        total_loss = torch.zeros(rewards.shape[0])
+        # we have to iterate over each sample
+        loss = self.compute_loss(data, completions, rewards)
+        if use_grad_acc:
+            loss /= acc_steps
+        loss.backward()
 
         if use_grad_acc:
             if (i + 1) % acc_steps == 0:
@@ -176,15 +203,7 @@ class RLOO_HF:
             rewards = self.calculate_completion_rewards(completions)
 
             # we have to iterate over each sample
-            loss = torch.zeros(1,)
-            for i in range(self.k):
-                sample_i = self.tokenize_prompt_and_completion(data, completions[i]).to(device)
-                input = sample_i['input_ids']
-                ass_mask = torch.roll(sample_i['assistant_masks'], -1, dims=1).to(device) # we want to shift the assistant_mask 1s to the left
-                output = self.model(input)
-                output_logits = output.logits
-                labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
-                loss += -(1 / self.k) * rewards[i] * self.nll_loss(output_logits, labels, ass_mask) 
+            loss = self.compute_loss(data, completions, rewards)
 
             return {
                 'Validation Loss': loss.item(),
