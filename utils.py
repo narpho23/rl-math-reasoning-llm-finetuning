@@ -21,14 +21,22 @@ pad the nums with an arbitrary number (-1) and have an additional array containi
 the correct length of nums so the padding is sliced out.
 """
 def generate_prompt_from_countdown(batch):
+    ground_truths = get_ground_truth(batch)
+    prompts = []
+    for i in range(len(ground_truths)):
+        prompt = target_nums_to_prompt(ground_truths[i]['target'], ground_truths[i]['nums'])
+        prompts.append(prompt)
+    return prompts
+
+
+def get_ground_truth(batch):
     target = batch['target'].tolist()
     nums = batch['nums'].tolist()
     lengths = batch['lengths'].tolist()
-    prompts = []
+    ground_truths = []
     for i in range(len(target)):
-        prompt = target_nums_to_prompt(target[i], nums[i][:lengths[i]])
-        prompts.append(prompt)
-    return prompts
+        ground_truths.append({'target': target[i], 'numbers': nums[i][:lengths[i]]})
+    return ground_truths
 
 
 def target_nums_to_prompt(target, nums):
@@ -38,9 +46,9 @@ def target_nums_to_prompt(target, nums):
 def load_model_with_checkpoint(checkpoint_path, use_flash_attn=True):
     state_dict = torch.load(checkpoint_path)
     if use_flash_attn:
-        model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
+        model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto")
     else:
-        model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
+        model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B")
     model.load_state_dict(state_dict)
     return model
 
