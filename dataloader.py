@@ -152,7 +152,7 @@ class DatasetLoader224R:
     load_small - if true, will only take a small part of the dataset. used here to do small runs to check
                     if everything is working properly
     """
-    def load_dataset(self, dataset_name, split="train", batch_size=16, load_small=False, use_lora=False, tokenize=True):
+    def load_dataset(self, dataset_name, split="train", batch_size=16, load_small=False, use_lora=False, tokenize=False):
         train_ds = None
         if dataset_name == "smoltalk":
             if load_small:
@@ -187,7 +187,7 @@ class DatasetLoader224R:
             else:
                 if split == 'train':
                     # ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[:392000]")
-                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[:2000]")
+                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[:1000]")
                 elif split == 'val':
                     # ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[392000:441000]")
                     ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[2000:2100]")

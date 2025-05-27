@@ -145,9 +145,10 @@ class RLOO_HF:
 
 
     def compute_loss(self, data, completions, rewards):
+        total_loss = torch.zeros(rewards.shape[0]).to(device) 
         for i in range(self.k):
-            sample_i = self.tokenize_prompt_and_completion(data, completions[i]).to(device)
-            input = sample_i['input_ids']
+            sample_i = self.tokenize_prompt_and_completion(data, completions[i])
+            input = sample_i['input_ids'].to(device)
             ass_mask = torch.roll(sample_i['assistant_masks'], -1, dims=1).to(device) # we want to shift the assistant_mask 1s to the left
             output = self.model(input)
             output_logits = output.logits
@@ -169,15 +170,16 @@ class RLOO_HF:
         prompts = generate_prompt_from_countdown(data)  # these are a list of strings
         ground_truths = get_ground_truth(data)
         prompt_tokens = self.tokenizer(prompts, truncation=True, padding=True, max_length=256, return_tensors="pt")
+        # print(prompt_tokens)
 
 
         # note that completions is a list of k lists of batch_size completions
         completions_ids = self.generate_samples_from_prompts_hf(prompt_tokens, self.k)
         completions = [self.tokenizer.batch_decode(completions_ids[i]) for i in range(len(completions_ids))]
-        rewards = self.calculate_completion_rewards(completions, ground_truths)    # we'll just calculate all the rewards once
-        total_loss = torch.zeros(rewards.shape[0])
+        rewards = self.calculate_completion_rewards(ground_truths, completions).to(device)    # we'll just calculate all the rewards once
+        # total_loss = torch.zeros(rewards.shape[0])
         # we have to iterate over each sample
-        loss = self.compute_loss(data, completions, rewards)
+        loss = self.compute_loss(prompt_tokens, completions, rewards)
         if use_grad_acc:
             loss /= acc_steps
         loss.backward()
@@ -190,7 +192,7 @@ class RLOO_HF:
             self.optimizer.step()
             self.optimizer.zero_grad()
         return {
-            'Training Loss': total_loss.item(),
+            'Training Loss': loss.item(),
         }
     # else:
     #     raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
@@ -198,9 +200,15 @@ class RLOO_HF:
 
     def evaluate(self, data, task):
         if task == 'instruct' or task == 'reason':
-            completions = self.generate_samples_from_prompts_hf(data, self.k)        
-            # we'll just calculate all the rewards once
-            rewards = self.calculate_completion_rewards(completions)
+            prompts = generate_prompt_from_countdown(data)  # these are a list of strings
+            ground_truths = get_ground_truth(data)
+            prompt_tokens = self.tokenizer(prompts, truncation=True, padding=True, max_length=256, return_tensors="pt")
+
+
+            # note that completions is a list of k lists of batch_size completions
+            completions_ids = self.generate_samples_from_prompts_hf(prompt_tokens, self.k)
+            completions = [self.tokenizer.batch_decode(completions_ids[i]) for i in range(len(completions_ids))]
+            rewards = self.calculate_completion_rewards(ground_truths, completions)
 
             # we have to iterate over each sample
             loss = self.compute_loss(data, completions, rewards)
@@ -232,7 +240,7 @@ class RLOO_HF:
             for i, batch in enumerate(tqdm(train_loader)):
                 # print(batch)
                 log = self.update(batch, task_name, self.use_grad_acc, self.acc_steps, i)
-                if i % 50 == 0:
+                if i % 1 == 0:
                     print("Iter", i, "Training loss:", log['Training Loss'])
                 if i % (len(train_loader) // num_saves) == 0 and i > 0:     # make checkpoints
                     checkpt = "saved_models/rloo_" + task_name + "_lr_" + str(self.lr) + "_checkpoint_" + str(i) + ".pth"

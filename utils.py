@@ -24,7 +24,7 @@ def generate_prompt_from_countdown(batch):
     ground_truths = get_ground_truth(batch)
     prompts = []
     for i in range(len(ground_truths)):
-        prompt = target_nums_to_prompt(ground_truths[i]['target'], ground_truths[i]['nums'])
+        prompt = target_nums_to_prompt(ground_truths[i]['target'], ground_truths[i]['numbers'])
         prompts.append(prompt)
     return prompts
 
@@ -44,7 +44,7 @@ def target_nums_to_prompt(target, nums):
 
 
 def load_model_with_checkpoint(checkpoint_path, use_flash_attn=True):
-    state_dict = torch.load(checkpoint_path)
+    state_dict = torch.load(checkpoint_path, weights_only=True)
     if use_flash_attn:
         model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto")
     else:
