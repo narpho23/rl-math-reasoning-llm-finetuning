@@ -146,7 +146,15 @@ class RLOO_HF:
 
     def generate_samples_from_prompts_hf(self, prompts, num_samples):
         # TODO: parallelize sampling
-        completion_ids = [self.generate_completion(prompts) for _ in range(num_samples)]
+        self.model.eval()
+        completion_ids = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(self.generate_completion, prompts) for _ in range(num_samples)]
+            for future in concurrent.futures.as_completed(futures):
+                completion_ids.append(future.result())
+
+        # completion_ids = [self.generate_completion(prompts) for _ in range(num_samples)]
+
         return completion_ids
 
 
@@ -180,13 +188,14 @@ class RLOO_HF:
 
 
         # note that completions is a list of k lists of batch_size completions
-        start = time()
+        # start = time()
         completions_ids = self.generate_samples_from_prompts_hf(prompt_tokens, self.k)
-        print(time() - start)
+        # print(time() - start)
         completions = [self.tokenizer.batch_decode(completions_ids[i]) for i in range(len(completions_ids))]
         rewards = self.calculate_completion_rewards(ground_truths, completions).to(device)    # we'll just calculate all the rewards once
         # total_loss = torch.zeros(rewards.shape[0])
         # we have to iterate over each sample
+        self.model.train()
         loss = self.compute_loss(prompt_tokens, completions, rewards)
         if use_grad_acc:
             loss /= acc_steps
@@ -207,6 +216,7 @@ class RLOO_HF:
         
 
     def evaluate(self, data, task):
+        self.model.eval()
         if task == 'instruct' or task == 'reason':
             prompts = generate_prompt_from_countdown(data)  # these are a list of strings
             ground_truths = get_ground_truth(data)
@@ -242,7 +252,7 @@ class RLOO_HF:
             },
         )
         for epoch in range(self.num_epochs):
-            self.model.train()
+            # self.model.train()
             print("Epoch:", epoch)
             path = "saved_models/rloo_" + task_name + "_lr_" + str(self.lr) + "_epoch_" + str(epoch) + ".pt"
             for i, batch in enumerate(tqdm(train_loader)):
@@ -256,7 +266,7 @@ class RLOO_HF:
                 run.log(log)
             torch.save(self.model.state_dict(), path)
             
-            self.model.eval()
+            # self.model.eval()
             valid_loss = torch.zeros((1,))
             for i, batch in enumerate(tqdm(eval_loader)):
                 log = self.evaluate(batch, task_name)
