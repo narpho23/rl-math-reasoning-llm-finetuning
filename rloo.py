@@ -25,7 +25,7 @@ class RLOO_HF:
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
         self.model = load_model_with_checkpoint(checkpoint_path, use_flash_attn=True).to(device)
-        # self.model = torch.compile(self.model)
+        self.model = torch.compile(self.model)
         self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
         self.lr = lr
         # self.optimizer = optim.Adam(self.model.parameters(), lr=self.lr)
@@ -65,7 +65,7 @@ class RLOO_HF:
         # print(len(completions))
         for i, comp in enumerate(completions):
             R[i] = compute_score(comp, ground_truth)
-        print(R)
+        # print(R)
         rhs = (R.T).repeat((len(completions), 1))
         rhs.fill_diagonal_(0)
         means = torch.mean(rhs, dim=1)
@@ -191,7 +191,7 @@ class RLOO_HF:
         # start = time()
         completions_ids = self.generate_samples_from_prompts_hf(prompt_tokens, self.k)
         # print(time() - start)
-        completions = [self.tokenizer.batch_decode(completions_ids[i]) for i in range(len(completions_ids))]
+        completions = [self.tokenizer.batch_decode(completions_ids[i], skip_special_tokens=True) for i in range(len(completions_ids))]
         rewards = self.calculate_completion_rewards(ground_truths, completions).to(device)    # we'll just calculate all the rewards once
         # total_loss = torch.zeros(rewards.shape[0])
         # we have to iterate over each sample
@@ -225,7 +225,7 @@ class RLOO_HF:
 
             # note that completions is a list of k lists of batch_size completions
             completions_ids = self.generate_samples_from_prompts_hf(prompt_tokens, self.k)
-            completions = [self.tokenizer.batch_decode(completions_ids[i]) for i in range(len(completions_ids))]
+            completions = [self.tokenizer.batch_decode(completions_ids[i], skip_special_tokens=True) for i in range(len(completions_ids))]
             rewards = self.calculate_completion_rewards(ground_truths, completions)
 
             # we have to iterate over each sample
