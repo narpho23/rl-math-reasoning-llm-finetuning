@@ -13,6 +13,7 @@ from countdown import compute_score
 # from utils import generate_samples_from_prompts_vllm, generate_prompt_from_countdown, initial_hf_model_save, load_model_with_checkpoint, generate_samples_from_prompts_hf
 from utils import generate_prompt_from_countdown, initial_hf_model_save, load_model_with_checkpoint, get_ground_truth
 import concurrent.futures
+from time import time
 
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -23,7 +24,7 @@ class RLOO_HF:
                     acc_steps=4, k=4):
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
-        self.model = load_model_with_checkpoint(checkpoint_path, use_flash_attn=False).to(device)
+        self.model = load_model_with_checkpoint(checkpoint_path, use_flash_attn=True).to(device)
         # self.model = torch.compile(self.model)
         self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
         self.lr = lr
@@ -37,14 +38,15 @@ class RLOO_HF:
         self.acc_steps = acc_steps
         self.k = k
 
+        self.tokenizer.padding_side = 'left'
+
         self.gen_config = GenerationConfig(
             do_sample=True,
-            temperature=0.8,
+            temperature=0.3,
             top_p=0.9,
             top_k=50,
             max_new_tokens=1024,
             repetition_penalty=1.2,
-            do_sample=True
         )
         self.model.generation_config = self.gen_config
 
@@ -60,8 +62,10 @@ class RLOO_HF:
     """
     def calculate_completion_rewards_single(self, ground_truth, completions):
         R = torch.zeros(len(completions))
+        # print(len(completions))
         for i, comp in enumerate(completions):
             R[i] = compute_score(comp, ground_truth)
+        print(R)
         rhs = (R.T).repeat((len(completions), 1))
         rhs.fill_diagonal_(0)
         means = torch.mean(rhs, dim=1)
@@ -134,7 +138,8 @@ class RLOO_HF:
     """
     def generate_completion(self, prompt_tokens):
         with torch.no_grad():
-            outputs = self.model.generate(prompt_tokens['input_ids'].to(device), attention_mask=prompt_tokens['attention_mask'].to(device), generation_config=self.gen_config)
+            outputs = self.model.generate(prompt_tokens['input_ids'].to(device), attention_mask=prompt_tokens['attention_mask'].to(device), 
+                        generation_config=self.gen_config, eos_token_id=self.tokenizer.eos_token_id)
             return outputs
             # return [self.tokenizer.decode(out, skip_special_tokens=True) for out in outputs]
 
@@ -175,7 +180,9 @@ class RLOO_HF:
 
 
         # note that completions is a list of k lists of batch_size completions
+        start = time()
         completions_ids = self.generate_samples_from_prompts_hf(prompt_tokens, self.k)
+        print(time() - start)
         completions = [self.tokenizer.batch_decode(completions_ids[i]) for i in range(len(completions_ids))]
         rewards = self.calculate_completion_rewards(ground_truths, completions).to(device)    # we'll just calculate all the rewards once
         # total_loss = torch.zeros(rewards.shape[0])

@@ -58,6 +58,7 @@ class SFT:
             output_logits = output.logits
             labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
             loss = self.nll_loss(output_logits, labels, ass_mask) 
+            log = {'Training Loss': loss.item()}
             if use_grad_acc:
                 loss /= acc_steps
                 loss.backward()
@@ -68,9 +69,7 @@ class SFT:
                 self.optimizer.zero_grad()
                 loss.backward()
                 self.optimizer.step()
-            return {
-                'Training Loss': loss.item(),
-            }
+            return log
         else:
             raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
         
