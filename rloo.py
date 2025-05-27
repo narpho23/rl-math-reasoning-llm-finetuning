@@ -39,11 +39,12 @@ class RLOO_HF:
 
         self.gen_config = GenerationConfig(
             do_sample=True,
-            temperature=0.7,
+            temperature=0.8,
             top_p=0.9,
             top_k=50,
             max_new_tokens=1024,
-            repetition_penalty=1.2
+            repetition_penalty=1.2,
+            do_sample=True
         )
         self.model.generation_config = self.gen_config
 
@@ -133,7 +134,7 @@ class RLOO_HF:
     """
     def generate_completion(self, prompt_tokens):
         with torch.no_grad():
-            outputs = self.model.generate(prompt_tokens['input_ids'].to(device), attention_mask=prompt_tokens['attention_mask'].to(device))
+            outputs = self.model.generate(prompt_tokens['input_ids'].to(device), attention_mask=prompt_tokens['attention_mask'].to(device), generation_config=self.gen_config)
             return outputs
             # return [self.tokenizer.decode(out, skip_special_tokens=True) for out in outputs]
 
