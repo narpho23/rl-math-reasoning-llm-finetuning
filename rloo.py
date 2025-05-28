@@ -42,8 +42,8 @@ class RLOO_HF:
 
         self.gen_config = GenerationConfig(
             do_sample=True,
-            temperature=0.3,
-            top_p=0.95,
+            temperature=0.5,
+            top_p=0.7,
             top_k=50,
             max_new_tokens=1024,
             repetition_penalty=1.2,
