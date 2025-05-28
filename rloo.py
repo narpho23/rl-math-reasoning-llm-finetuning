@@ -64,9 +64,10 @@ class RLOO_HF:
         R = torch.zeros(len(completions))
         # print(len(completions))
         for i, comp in enumerate(completions):
+            # get rid of eos tokens (which pads at the end and causes it to fail format score)
             comp_clean = comp.replace(self.tokenizer.eos_token, '').strip()
-            R[i] = compute_score(comp, ground_truth)
-        print(R)
+            R[i] = compute_score(comp_clean, ground_truth)
+        print("average score:", torch.mean(R))
         rhs = (R.T).repeat((len(completions), 1))
         rhs.fill_diagonal_(0)
         means = torch.mean(rhs, dim=1)
