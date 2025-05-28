@@ -7,6 +7,7 @@ from dataloader import DatasetLoader224R
 from peft import get_peft_model
 from peft import LoraConfig, TaskType
 import wandb
+from transformers import get_scheduler
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -25,6 +26,8 @@ class SFT:
         # self.dataset_loader = DatasetLoader224R()
         self.use_grad_acc = use_grad_acc
         self.acc_steps = acc_steps
+        self.scheduler = None
+        
         
 
     def nll_loss(self, logits, index, mask):
@@ -64,11 +67,13 @@ class SFT:
                 loss.backward()
                 if (i + 1) % acc_steps == 0:
                     self.optimizer.step()
+                    self.scheduler.step()
                     self.optimizer.zero_grad()
             else:
                 self.optimizer.zero_grad()
                 loss.backward()
                 self.optimizer.step()
+                self.scheduler.step()
             return log
         else:
             raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
@@ -91,6 +96,12 @@ class SFT:
 
 
     def finetune(self, train_loader, eval_loader, task_name, num_saves=5):
+        self.scheduler = get_scheduler(
+            name="cosine",
+            optimizer=self.optimizer,
+            num_warmup_steps=500,
+            num_training_steps= len(train_loader) / self.acc_steps,
+        )
         run = wandb.init(
             # Set the wandb entity where your project will be logged (generally your team name).
             entity="narpho23-stanford-university",
@@ -111,7 +122,17 @@ class SFT:
                 log = self.update(batch, task_name, self.use_grad_acc, self.acc_steps, i)
                 if i % 50 == 0:
                     print("Iter", i, "Training loss:", log['Training Loss'])
-                if i % (len(train_loader) // num_saves) == 0 and i > 0:     # make checkpoints
+                if i % 1000 == 0 and i > 0:
+                    self.model.eval()
+                    valid_loss = torch.zeros((1,))
+                    for i, batch in enumerate(tqdm(eval_loader)):
+                        log = self.evaluate(batch, task_name)
+                        valid_loss += log['Validation Loss']
+                    valid_loss /= len(eval_loader)
+                    print("Epoch", epoch, "Avg validation loss:", valid_loss.item())
+                    run.log({'Validation Loss': valid_loss.item()})
+                    self.model.train()
+                # if i % (len(train_loader) // num_saves) == 0 and i > 0:     # make checkpoints
                     checkpt = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_checkpoint_" + str(i) + ".pth"
                     torch.save(self.model.state_dict(), checkpt)
 
