@@ -5,7 +5,7 @@ from torch.utils.data import DataLoader
 from utils import target_nums_to_prompt
 
 class DatasetLoader224R:
-    def __init__(self, max_length=1000):
+    def __init__(self, max_length=1024):
         self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
         self.max_length = max_length
         # self.train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split="train")
