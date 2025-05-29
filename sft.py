@@ -16,7 +16,7 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 class SFT:
-    def __init__(self, lr=0.005, epochs=1, use_lora=False, acc_steps=1, eval_reward=False, load_model_path=False, 
+    def __init__(self, lr=0.005, epochs=1, use_lora=False, acc_steps=1, eval_reward=False, load_model_path=None, 
                  use_grad_clip=False, max_norm=1.0):
         if load_model_path:
             self.model = load_model_with_checkpoint(load_model_path)
@@ -160,23 +160,26 @@ class SFT:
             print("Epoch:", epoch)
             path = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_epoch_" + str(epoch) + ".pt"
             for i, batch in enumerate(tqdm(train_loader)):
-                log = self.update(batch, task_name, self.acc_steps, i)
+                log = self.update(batch, task_name, i)
                 # print of training loss every 50 iterations
                 if i % 50 == 0:
                     print("Iter", i, "Training loss:", log['Training Loss'])
                 if (i + 1) % (len(train_loader) // num_saves) == 0:
                     self.model.eval()
                     if self.eval_reward:
+                        break_num = 2
                         reward = torch.zeros((1,))
-                        for i, batch in enumerate(tqdm(eval_loader)):
+                        for j, batch in enumerate(tqdm(eval_loader)):
                             log = self.evaluate_with_reward(batch)
                             reward += log['Average reward']
-                        reward /= len(eval_loader)
+                            if j > break_num:
+                                break
+                        reward /= break_num
                         print("Epoch", epoch, "Average Reward:", reward.item())
                         run.log({'Average Reward': reward.item()})
                     else:
                         valid_loss = torch.zeros((1,))
-                        for i, batch in enumerate(tqdm(eval_loader)):
+                        for j, batch in enumerate(tqdm(eval_loader)):
                             log = self.evaluate(batch, task_name)
                             valid_loss += log['Validation Loss']
                         valid_loss /= len(eval_loader)
@@ -249,7 +252,7 @@ if __name__ == '__main__':
     print("Batch size: ", args.batch_size)
     print("Gradient accumulation steps: ", args.acc_steps)
     sft = SFT(lr=args.lr, epochs=args.epochs, acc_steps=args.acc_steps, eval_reward=eval_reward,
-              load_model_path=args.load_model_path)
+              load_model_path=args.load_model_path, use_grad_clip=use_grad_clip, max_norm=args.max_norm)
     train_loader = dataset_loader.load_dataset(dataset_name, "train", args.batch_size, load_small, use_lora)
     eval_loader = None
     if eval_reward:
@@ -259,4 +262,4 @@ if __name__ == '__main__':
             eval_loader = dataset_loader.load_dataset(dataset_name, "test", args.batch_size, load_small, use_lora)
     else:
         eval_loader = dataset_loader.load_dataset(dataset_name, "test", args.batch_size, load_small, use_lora)
-    sft.finetune(train_loader, eval_loader, task_name, args.num_saves, use_grad_clip=use_grad_clip, max_norm=args.max_norm)
+    sft.finetune(train_loader, eval_loader, task_name, args.num_saves)

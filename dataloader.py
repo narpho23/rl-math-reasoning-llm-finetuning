@@ -170,7 +170,7 @@ class DatasetLoader224R:
                 remove_columns=train_ds.column_names
             )
             tokenized_dataset_pt = tokenized_dataset.with_format("torch")
-            train_dataloader = DataLoader(tokenized_dataset_pt, batch_size=batch_size, shuffle=False)
+            train_dataloader = DataLoader(tokenized_dataset_pt, batch_size=batch_size, shuffle=True)
             return train_dataloader
         elif dataset_name == "warmstart":
             if load_small:
@@ -197,7 +197,7 @@ class DatasetLoader224R:
                     ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[2000:2100]")
                 elif split == 'test':
                     # ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[441000:]")
-                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[6000:6500]")
+                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[6000:6400]")
             if tokenize:
                 processed_dataset = ds.map(
                     self.preprocess_countdown_tokenize,
@@ -211,7 +211,7 @@ class DatasetLoader224R:
                     remove_columns=ds.column_names
                 )
             processed_dataset_pt = processed_dataset.with_format("torch")
-            dataloader = DataLoader(processed_dataset_pt, batch_size=batch_size, shuffle=False)
+            dataloader = DataLoader(processed_dataset_pt, batch_size=batch_size, shuffle=True)
             return dataloader
         
         # add more options here
