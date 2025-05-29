@@ -16,9 +16,12 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 class SFT:
-    def __init__(self, lr=0.005, epochs=1, use_lora=False, use_grad_acc=False, acc_steps=4, eval_reward=False):
-        self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
-        # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
+    def __init__(self, lr=0.005, epochs=1, use_lora=False, acc_steps=1, eval_reward=False, load_model_path=False):
+        if load_model_path:
+            self.model = load_model_with_checkpoint(load_model_path)
+        else:
+            self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
+            # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
         self.lr = lr
         # self.optimizer = optim.Adam(self.model.parameters(), lr=self.lr)
         self.optimizer = optim.AdamW(self.model.parameters(), lr=self.lr)
@@ -27,12 +30,14 @@ class SFT:
             peft_config = LoraConfig(task_type=TaskType.SEQ_2_SEQ_LM, inference_mode=False, r=8, lora_alpha=32, lora_dropout=0.2)
             self.model = get_peft_model(self.model, peft_config)
         # self.dataset_loader = DatasetLoader224R()
-        self.use_grad_acc = use_grad_acc
         self.acc_steps = acc_steps
         self.scheduler = None
         self.eval_reward = eval_reward
         self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
         self.tokenizer.padding_side = 'left'
+
+        self.max_norm = 1.0  # Define a threshold
+        # torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.max_norm)
 
         self.gen_config = GenerationConfig(
             do_sample=True,
@@ -67,7 +72,7 @@ class SFT:
     we want the logit for the token corresponding to "my". This means we need to shift the input tokens
     to the left. we shift the tokens by the left too because we want to calculate the loss based on the outputs
     """
-    def update(self, data, task, use_grad_acc=False, acc_steps=4, i=None):
+    def update(self, data, task, i=None):
         if task == 'instruct' or task == 'reason':
             input = data['input_ids'].to(device)
             # ass_mask = data['assistant_masks'].to(device)
@@ -77,18 +82,13 @@ class SFT:
             labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
             loss = self.nll_loss(output_logits, labels, ass_mask) 
             log = {'Training Loss': loss.item()}
-            if use_grad_acc:
-                loss /= acc_steps
-                loss.backward()
-                if (i + 1) % acc_steps == 0:
-                    self.optimizer.step()
-                    self.scheduler.step()
-                    self.optimizer.zero_grad()
-            else:
-                self.optimizer.zero_grad()
-                loss.backward()
+            # note that if acc_steps == 1, that effectively means no gradient accumulation
+            loss /= self.acc_steps
+            loss.backward()
+            if (i + 1) % self.acc_steps == 0:
                 self.optimizer.step()
                 self.scheduler.step()
+                self.optimizer.zero_grad()
             return log
         else:
             raise ValueError("Please provide a task from the following: ['instruct', 'reason']")
@@ -156,63 +156,53 @@ class SFT:
             print("Epoch:", epoch)
             path = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_epoch_" + str(epoch) + ".pt"
             for i, batch in enumerate(tqdm(train_loader)):
-                log = self.update(batch, task_name, self.use_grad_acc, self.acc_steps, i)
+                log = self.update(batch, task_name, self.acc_steps, i)
+                # print of training loss every 50 iterations
                 if i % 50 == 0:
                     print("Iter", i, "Training loss:", log['Training Loss'])
-                # if (i + 1) % 125 == 0 and i > 0:
-                #     self.model.eval()
-                #     if self.eval_reward:
-                #         reward = torch.zeros((1,))
-                #         for i, batch in enumerate(tqdm(eval_loader)):
-                #             log = self.evaluate_with_reward(batch)
-                #             reward += log['Average reward']
-                #         reward /= len(eval_loader)
-                #         print("Epoch", epoch, "Average Reward:", reward.item())
-                #         run.log({'Average Reward': reward.item()})
-                #     else:
-                #         valid_loss = torch.zeros((1,))
-                #         for i, batch in enumerate(tqdm(eval_loader)):
-                #             log = self.evaluate(batch, task_name)
-                #             valid_loss += log['Validation Loss']
-                #         valid_loss /= len(eval_loader)
-                #         print("Epoch", epoch, "Avg validation loss:", valid_loss.item())
-                #         run.log({'Validation Loss': valid_loss.item()})
-                #     self.model.train()
-                # if i % (len(train_loader) // num_saves) == 0 and i > 0:     # make checkpoints
-                    # checkpt = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_epoch_" + str(epoch) + "_checkpoint_" + str(i) + ".pth"
-                    # torch.save(self.model.state_dict(), checkpt)
-
-                    # self.model.eval()
-                    # valid_loss = torch.zeros((1,))
-                    # for i, batch in enumerate(tqdm(eval_loader)):
-                    #     log_eval = self.evaluate(batch, task_name)
-                    #     valid_loss += log_eval['Validation Loss']
-                    # valid_loss /= len(eval_loader)
-                    # print("Epoch", epoch, "Avg validation loss:", valid_loss.item())
-                    # log['Validation Loss'] = valid_loss.item()
+                if (i + 1) % (len(train_loader) // num_saves) == 0:
+                    self.model.eval()
+                    if self.eval_reward:
+                        reward = torch.zeros((1,))
+                        for i, batch in enumerate(tqdm(eval_loader)):
+                            log = self.evaluate_with_reward(batch)
+                            reward += log['Average reward']
+                        reward /= len(eval_loader)
+                        print("Epoch", epoch, "Average Reward:", reward.item())
+                        run.log({'Average Reward': reward.item()})
+                    else:
+                        valid_loss = torch.zeros((1,))
+                        for i, batch in enumerate(tqdm(eval_loader)):
+                            log = self.evaluate(batch, task_name)
+                            valid_loss += log['Validation Loss']
+                        valid_loss /= len(eval_loader)
+                        print("Epoch", epoch, "Avg validation loss:", valid_loss.item())
+                        run.log({'Validation Loss': valid_loss.item()})
+                    checkpt = "saved_models/sft_" + task_name + "_lr_" + str(self.lr) + "_epoch_" + str(epoch) + "_checkpoint_" + str(i) + ".pth"
+                    torch.save(self.model.state_dict(), checkpt)
+                    self.model.train()
                 run.log(log)
-            torch.save(self.model.state_dict(), path)
+            # torch.save(self.model.state_dict(), path)
             
-            self.model.eval()
-            # print(self.eval_reward)
-            if epoch > -1:
-                if self.eval_reward:
-                    reward = torch.zeros((1,))
-                    # for i, batch in enumerate(tqdm(eval_loader)):
-                    batch = next(iter(eval_loader))
-                    log = self.evaluate_with_reward(batch)
-                    reward += log['Average reward']
-                    # reward /= len(eval_loader)
-                    print("Epoch", epoch, "Average Reward:", reward.item())
-                    run.log({'Average reward': reward.item()})
-                else:
-                    valid_loss = torch.zeros((1,))
-                    for i, batch in enumerate(tqdm(eval_loader)):
-                        log = self.evaluate(batch, task_name)
-                        valid_loss += log['Validation Loss']
-                    valid_loss /= len(eval_loader)
-                    print("Epoch", epoch, "Avg validation loss:", valid_loss.item())
-                    run.log({'Validation Loss': valid_loss.item()})
+            # self.model.eval()
+            # # print(self.eval_reward)
+            # if self.eval_reward:
+            #     reward = torch.zeros((1,))
+            #     # for i, batch in enumerate(tqdm(eval_loader)):
+            #     batch = next(iter(eval_loader))
+            #     log = self.evaluate_with_reward(batch)
+            #     reward += log['Average reward']
+            #     # reward /= len(eval_loader)
+            #     print("Epoch", epoch, "Average Reward:", reward.item())
+            #     run.log({'Average reward': reward.item()})
+            # else:
+            #     valid_loss = torch.zeros((1,))
+            #     for i, batch in enumerate(tqdm(eval_loader)):
+            #         log = self.evaluate(batch, task_name)
+            #         valid_loss += log['Validation Loss']
+            #     valid_loss /= len(eval_loader)
+            #     print("Epoch", epoch, "Avg validation loss:", valid_loss.item())
+            #     run.log({'Validation Loss': valid_loss.item()})
         run.finish()
 
 
@@ -230,9 +220,10 @@ if __name__ == '__main__':
     parser.add_argument('--lr', type=float, default=0.001)
     parser.add_argument('--load_small', default='false', choices=('true', 'false'))
     parser.add_argument('--use_lora', default='false', choices=('true', 'false'))
-    parser.add_argument('--use_grad_acc', default='false', choices=('true', 'false'))
-    parser.add_argument('--acc_steps', type=int, default=4)
+    parser.add_argument('--acc_steps', type=int, default=1)
     parser.add_argument('--eval_reward', default='false', choices=('true', 'false'))
+    parser.add_argument('--load_model_path')
+
 
     args = parser.parse_args()
 
@@ -246,10 +237,12 @@ if __name__ == '__main__':
 
     load_small = True if args.load_small == 'true' else False
     use_lora = True if args.use_lora == 'true' else False
-    use_grad_acc = True if args.use_grad_acc == 'true' else False
     eval_reward = True if args.eval_reward == 'true' else False
 
-    sft = SFT(lr=args.lr, epochs=args.epochs, use_grad_acc=use_grad_acc, acc_steps=args.acc_steps, eval_reward=eval_reward)
+    print("Batch size: ", args.batch_size)
+    print("Gradient accumulation steps: ", args.acc_steps)
+    sft = SFT(lr=args.lr, epochs=args.epochs, acc_steps=args.acc_steps, eval_reward=eval_reward,
+              load_model_path=args.load_model_path)
     train_loader = dataset_loader.load_dataset(dataset_name, "train", args.batch_size, load_small, use_lora)
     eval_loader = None
     if eval_reward:
