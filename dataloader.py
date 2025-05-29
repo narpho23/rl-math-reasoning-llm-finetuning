@@ -158,12 +158,12 @@ class DatasetLoader224R:
             if load_small:
                 train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split=split+"[:100]")
             else:
-                print("Loading full dataset")
-                train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split=split)
-                # if split == "train":
-                #     train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split=split+"[:5000]")
-                # else:
-                #     train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split=split+"[:100]")
+                # print("Loading full dataset")
+                # train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split=split)
+                if split == "train":
+                    train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split=split+"[:5000]")
+                else:
+                    train_ds = load_dataset("HuggingFaceTB/smol-smoltalk", split=split+"[:100]")
             tokenized_dataset = train_ds.map(
                 self.preprocess_smoltalk,
                 batched=True,
@@ -197,7 +197,7 @@ class DatasetLoader224R:
                     ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[2000:2100]")
                 elif split == 'test':
                     # ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[441000:]")
-                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[6000:7000]")
+                    ds = load_dataset("Jiayi-Pan/Countdown-Tasks-3to4", split="train[6000:6500]")
             if tokenize:
                 processed_dataset = ds.map(
                     self.preprocess_countdown_tokenize,
