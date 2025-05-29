@@ -16,7 +16,8 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 class SFT:
-    def __init__(self, lr=0.005, epochs=1, use_lora=False, acc_steps=1, eval_reward=False, load_model_path=False):
+    def __init__(self, lr=0.005, epochs=1, use_lora=False, acc_steps=1, eval_reward=False, load_model_path=False, 
+                 use_grad_clip=False, max_norm=1.0):
         if load_model_path:
             self.model = load_model_with_checkpoint(load_model_path)
         else:
@@ -36,7 +37,8 @@ class SFT:
         self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
         self.tokenizer.padding_side = 'left'
 
-        self.max_norm = 1.0  # Define a threshold
+        self.use_grad_clip = use_grad_clip
+        self.max_norm = max_norm  # Define a threshold
         # torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.max_norm)
 
         self.gen_config = GenerationConfig(
@@ -85,6 +87,8 @@ class SFT:
             # note that if acc_steps == 1, that effectively means no gradient accumulation
             loss /= self.acc_steps
             loss.backward()
+            if self.use_grad_clip:
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.max_norm)
             if (i + 1) % self.acc_steps == 0:
                 self.optimizer.step()
                 self.scheduler.step()
@@ -222,6 +226,8 @@ if __name__ == '__main__':
     parser.add_argument('--use_lora', default='false', choices=('true', 'false'))
     parser.add_argument('--acc_steps', type=int, default=1)
     parser.add_argument('--eval_reward', default='false', choices=('true', 'false'))
+    parser.add_argument('--use_grad_clip', default='false', choices=('true', 'false'))
+    parser.add_argument('--max_norm', type=float, default=1.0)
     parser.add_argument('--load_model_path')
 
 
@@ -238,6 +244,7 @@ if __name__ == '__main__':
     load_small = True if args.load_small == 'true' else False
     use_lora = True if args.use_lora == 'true' else False
     eval_reward = True if args.eval_reward == 'true' else False
+    use_grad_clip = True if args.use_grad_clip == 'true' else False
 
     print("Batch size: ", args.batch_size)
     print("Gradient accumulation steps: ", args.acc_steps)
@@ -252,4 +259,4 @@ if __name__ == '__main__':
             eval_loader = dataset_loader.load_dataset(dataset_name, "test", args.batch_size, load_small, use_lora)
     else:
         eval_loader = dataset_loader.load_dataset(dataset_name, "test", args.batch_size, load_small, use_lora)
-    sft.finetune(train_loader, eval_loader, task_name, args.num_saves)
+    sft.finetune(train_loader, eval_loader, task_name, args.num_saves, use_grad_clip=use_grad_clip, max_norm=args.max_norm)
