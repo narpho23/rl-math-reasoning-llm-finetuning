@@ -43,11 +43,11 @@ class SFT:
 
         self.gen_config = GenerationConfig(
             do_sample=True,
-            temperature=0.5,
-            top_p=0.7,
-            top_k=50,
+            temperature=0.1,
+            top_p=0.9,
+            # top_k=50,
             max_new_tokens=1024,
-            repetition_penalty=1.2,
+            # repetition_penalty=1.2,
         )
         self.model.generation_config = self.gen_config
         
@@ -58,7 +58,8 @@ class SFT:
         # assert log_probs.shape == mask.shape
         log_probs = log_probs * mask        # zero out all the query tokens
         # assert torch.sum(log_probs, dim=1).shape[0] == mask.shape[0]
-        loss = torch.mean(-torch.sum(log_probs, dim=1))
+        lengths = torch.sum(mask, dim=1)
+        loss = torch.mean(-(torch.sum(log_probs, dim=1) / lengths))
         return loss
 
     """
