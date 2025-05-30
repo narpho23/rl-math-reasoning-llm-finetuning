@@ -42,11 +42,11 @@ class RLOO_HF:
 
         self.gen_config = GenerationConfig(
             do_sample=True,
-            temperature=0.5,
+            temperature=0.65,
             top_p=0.7,
             top_k=50,
             max_new_tokens=1024,
-            repetition_penalty=1.2,
+            # repetition_penalty=1.2,
         )
         self.model.generation_config = self.gen_config
 
@@ -150,7 +150,7 @@ class RLOO_HF:
         # TODO: parallelize sampling
         self.model.eval()
         completion_ids = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
             futures = [executor.submit(self.generate_completion, prompts) for _ in range(num_samples)]
             for future in concurrent.futures.as_completed(futures):
                 completion_ids.append(future.result())
