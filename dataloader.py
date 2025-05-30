@@ -116,6 +116,12 @@ class DatasetLoader224R:
     def preprocess_warmstart(self, data):
         tokens_query = self.tokenizer(data['query'], truncation=True, padding=True, max_length=256, return_tensors="pt")
         tokens_completion = self.tokenizer(data['completion'], truncation=True, padding=True, max_length=1024, return_tensors="pt")
+
+        # unmask the <eos> token
+        end = torch.sum(tokens_completion['attention_mask'], dim=1).tolist()
+        for i, idx in enumerate(end):
+            tokens_completion['attention_mask'][i][min(idx, tokens_completion['input_ids'].shape[1]-1)] = 1
+
         input_ids = torch.hstack((tokens_query['input_ids'], tokens_completion['input_ids']))
         query_attention_mask = torch.zeros(tokens_query['attention_mask'].shape, dtype=int)        # we want to mask out all query tokens for loss
         attention_mask = torch.hstack((query_attention_mask, tokens_completion['attention_mask']))
