@@ -114,8 +114,8 @@ class DatasetLoader224R:
     
 
     def preprocess_warmstart(self, data):
-        tokens_query = self.tokenizer(data['query'], truncation=True, padding=True, max_length=256, return_tensors="pt")
-        tokens_completion = self.tokenizer(data['completion'], truncation=True, padding=True, max_length=1024, return_tensors="pt")
+        tokens_query = self.tokenizer(data['query'], truncation=True, padding=True, max_length=256, return_tensors="pt", padding_side="left")
+        tokens_completion = self.tokenizer(data['completion'], truncation=True, padding=True, max_length=1024, return_tensors="pt", padding_side="right")
 
         # unmask the <eos> token
         end = torch.sum(tokens_completion['attention_mask'], dim=1).tolist()
