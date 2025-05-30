@@ -119,6 +119,7 @@ class DatasetLoader224R:
 
         # unmask the <eos> token
         end = torch.sum(tokens_completion['attention_mask'], dim=1).tolist()
+        print(tokens_completion['input_ids'].shape[1]-1)
         for i, idx in enumerate(end):
             tokens_completion['attention_mask'][i][min(idx, tokens_completion['input_ids'].shape[1]-1)] = 1
 

@@ -79,6 +79,11 @@ class SFT:
             input = data['input_ids'].to(device)
             # ass_mask = data['assistant_masks'].to(device)
             ass_mask = torch.roll(data['assistant_masks'], -1, dims=1).to(device) # we want to shift the assistant_mask 1s to the left
+            
+            input_masked = input * ass_mask
+            print(self.tokenizer.batch_decode(input_masked))
+            
+
             output = self.model(input)
             output_logits = output.logits
             labels = torch.roll(input, -1, dims=1) # we want to shift the labels to the left
