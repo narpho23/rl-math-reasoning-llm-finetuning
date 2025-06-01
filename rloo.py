@@ -25,6 +25,7 @@ class RLOO_HF:
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
         self.model = load_model_with_checkpoint(checkpoint_path, use_flash_attn=True).to(device)
+        self.ref_model = load_model_with_checkpoint(checkpoint_path, use_flash_attn=True).to(device)
         # self.model = torch.compile(self.model)
         self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
         self.lr = lr
@@ -40,11 +41,13 @@ class RLOO_HF:
 
         self.tokenizer.padding_side = 'left'
 
+        self.max_norm = 1.0
+
         self.gen_config = GenerationConfig(
             do_sample=True,
             temperature=0.65,
-            top_p=0.7,
-            top_k=50,
+            top_p=0.9,
+            # top_k=50,
             max_new_tokens=1024,
             # repetition_penalty=1.2,
         )
@@ -67,7 +70,7 @@ class RLOO_HF:
             # get rid of eos tokens (which pads at the end and causes it to fail format score)
             comp_clean = comp.replace(self.tokenizer.eos_token, '').strip()
             R[i] = compute_score(comp_clean, ground_truth)
-        print("average score:", torch.mean(R))
+        print("average score:", torch.mean(R).item())
         rhs = (R.T).repeat((len(completions), 1))
         rhs.fill_diagonal_(0)
         means = torch.mean(rhs, dim=1)
@@ -150,7 +153,7 @@ class RLOO_HF:
         # TODO: parallelize sampling
         self.model.eval()
         completion_ids = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
             futures = [executor.submit(self.generate_completion, prompts) for _ in range(num_samples)]
             for future in concurrent.futures.as_completed(futures):
                 completion_ids.append(future.result())
@@ -205,9 +208,11 @@ class RLOO_HF:
 
         if use_grad_acc:
             if (i + 1) % acc_steps == 0:
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.max_norm)
                 self.optimizer.step()
                 self.optimizer.zero_grad()
         else:
+            torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.max_norm)
             self.optimizer.step()
             self.optimizer.zero_grad()
         return {
