@@ -25,7 +25,7 @@ class RLOO_HF:
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
         self.model = load_model_with_checkpoint(checkpoint_path, use_flash_attn=True).to(device)
-        self.ref_model = load_model_with_checkpoint(checkpoint_path, use_flash_attn=True).to(device)
+        # self.ref_model = load_model_with_checkpoint(checkpoint_path, use_flash_attn=True).to(device)
         # self.model = torch.compile(self.model)
         self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B", trust_remote_code=True)
         self.lr = lr
@@ -41,7 +41,7 @@ class RLOO_HF:
 
         self.tokenizer.padding_side = 'left'
 
-        self.max_norm = 1.0
+        self.max_norm = 1e-5
 
         self.gen_config = GenerationConfig(
             do_sample=True,
@@ -148,7 +148,7 @@ class RLOO_HF:
             # return outputs
             # return [self.tokenizer.decode(out, skip_special_tokens=True) for out in outputs]
             outputs = self.model.generate(prompt_tokens['input_ids'].to(device), attention_mask=prompt_tokens['attention_mask'].to(device), 
-                        generation_config=self.gen_config, eos_token_id=self.tokenizer.eos_token_id, return_num_sequences=self.k)
+                        generation_config=self.gen_config, eos_token_id=self.tokenizer.eos_token_id, num_return_sequences=self.k)
             return outputs
 
 
