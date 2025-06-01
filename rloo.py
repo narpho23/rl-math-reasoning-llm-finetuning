@@ -142,7 +142,7 @@ class RLOO_HF:
     one, returned as input_ids
     """
     def generate_completion(self, prompt_tokens):
-        with torch.no_grad():
+        with torch.inference_mode():
             # outputs = self.model.generate(prompt_tokens['input_ids'].to(device), attention_mask=prompt_tokens['attention_mask'].to(device), 
             #             generation_config=self.gen_config, eos_token_id=self.tokenizer.eos_token_id)
             # return outputs
