@@ -143,20 +143,26 @@ class RLOO_HF:
     """
     def generate_completion(self, prompt_tokens):
         with torch.no_grad():
-            outputs = self.model.generate(prompt_tokens['input_ids'].to(device), attention_mask=prompt_tokens['attention_mask'].to(device), 
-                        generation_config=self.gen_config, eos_token_id=self.tokenizer.eos_token_id)
-            return outputs
+            # outputs = self.model.generate(prompt_tokens['input_ids'].to(device), attention_mask=prompt_tokens['attention_mask'].to(device), 
+            #             generation_config=self.gen_config, eos_token_id=self.tokenizer.eos_token_id)
+            # return outputs
             # return [self.tokenizer.decode(out, skip_special_tokens=True) for out in outputs]
+            outputs = self.model.generate(prompt_tokens['input_ids'].to(device), attention_mask=prompt_tokens['attention_mask'].to(device), 
+                        generation_config=self.gen_config, eos_token_id=self.tokenizer.eos_token_id, return_num_sequences=self.k)
+            return outputs
 
 
     def generate_samples_from_prompts_hf(self, prompts, num_samples):
         # TODO: parallelize sampling
         self.model.eval()
-        completion_ids = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
-            futures = [executor.submit(self.generate_completion, prompts) for _ in range(num_samples)]
-            for future in concurrent.futures.as_completed(futures):
-                completion_ids.append(future.result())
+        # completion_ids = []
+        # with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        #     futures = [executor.submit(self.generate_completion, prompts) for _ in range(num_samples)]
+        #     for future in concurrent.futures.as_completed(futures):
+        #         completion_ids.append(future.result())
+
+        outputs = self.generate_completion(prompts)
+        completion_ids = [outputs[i::num_samples] for i in range(num_samples)]
 
         # completion_ids = [self.generate_completion(prompts) for _ in range(num_samples)]
 
