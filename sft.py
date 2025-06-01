@@ -21,7 +21,7 @@ class SFT:
         if load_model_path:
             self.model = load_model_with_checkpoint(load_model_path)
         else:
-            self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
+            self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto", trust_remote_code=True).to(device)
             # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
         self.lr = lr
         # self.optimizer = optim.Adam(self.model.parameters(), lr=self.lr)

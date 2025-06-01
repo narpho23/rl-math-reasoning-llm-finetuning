@@ -47,10 +47,10 @@ def target_nums_to_prompt(target, nums):
 def load_model_with_checkpoint(checkpoint_path, use_flash_attn=True):
     state_dict = torch.load(checkpoint_path, weights_only=True)
     if use_flash_attn:
-        model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype=torch.bfloat16)
+        model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype=torch.bfloat16, trust_remote_code=True)
         # model = FastLanguageModel.from_pretrained("unsloth/Qwen2.5-0.5B", max_seq_length=1024, load_in_4bit=True)
     else:
-        model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", torch_dtype=torch.bfloat16)
+        model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", torch_dtype=torch.bfloat16, trust_remote_code=True)
     model.load_state_dict(state_dict)
     return model
 

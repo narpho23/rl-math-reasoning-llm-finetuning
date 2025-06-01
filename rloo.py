@@ -27,7 +27,7 @@ class RLOO_HF:
         self.model = load_model_with_checkpoint(checkpoint_path, use_flash_attn=True).to(device)
         self.ref_model = load_model_with_checkpoint(checkpoint_path, use_flash_attn=True).to(device)
         # self.model = torch.compile(self.model)
-        self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B")
+        self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B", trust_remote_code=True)
         self.lr = lr
         # self.optimizer = optim.Adam(self.model.parameters(), lr=self.lr)
         self.optimizer = optim.AdamW(self.model.parameters(), lr=self.lr)
@@ -46,7 +46,7 @@ class RLOO_HF:
         self.gen_config = GenerationConfig(
             do_sample=True,
             temperature=0.65,
-            top_p=0.9,
+            top_p=0.8,
             # top_k=50,
             max_new_tokens=1024,
             # repetition_penalty=1.2,
@@ -129,9 +129,9 @@ class RLOO_HF:
     also return the mask that we use to calculate log probability.
     """
     def tokenize_prompt_and_completion(self, tokens_query, completion):
-        tokens_completion = self.tokenizer(completion, truncation=True, padding=True, max_length=1024, return_tensors="pt")
+        tokens_completion = self.tokenizer(completion, truncation=True, padding=True, max_length=1024, return_tensors="pt").to(device)
         input_ids = torch.hstack((tokens_query['input_ids'], tokens_completion['input_ids']))
-        query_attention_mask = torch.zeros(tokens_query['attention_mask'].shape, dtype=int)        # we want to mask out all query tokens for loss
+        query_attention_mask = torch.zeros(tokens_query['attention_mask'].shape, dtype=int).to(device)        # we want to mask out all query tokens for loss
         attention_mask = torch.hstack((query_attention_mask, tokens_completion['attention_mask']))
         results = {'input_ids': input_ids, 'assistant_masks': attention_mask}
         return results
@@ -188,7 +188,7 @@ class RLOO_HF:
     def update(self, data, task_name, use_grad_acc=False, acc_steps=4, i=None):
         prompts = generate_prompt_from_countdown(data)  # these are a list of strings
         ground_truths = get_ground_truth(data)
-        prompt_tokens = self.tokenizer(prompts, truncation=True, padding=True, max_length=256, return_tensors="pt")
+        prompt_tokens = self.tokenizer(prompts, truncation=True, padding=True, max_length=256, return_tensors="pt").to(device)
         # print(prompt_tokens)
 
 
