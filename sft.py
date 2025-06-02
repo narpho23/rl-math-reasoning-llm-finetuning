@@ -25,7 +25,7 @@ class SFT:
             # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
         self.lr = lr
         # self.optimizer = optim.Adam(self.model.parameters(), lr=self.lr)
-        self.optimizer = optim.AdamW(self.model.parameters(), lr=self.lr)
+        self.optimizer = optim.AdamW(self.model.parameters(), lr=self.lr, weight_decay=0.01)
         self.num_epochs = epochs
         if use_lora:
             peft_config = LoraConfig(task_type=TaskType.SEQ_2_SEQ_LM, inference_mode=False, r=8, lora_alpha=32, lora_dropout=0.2)
@@ -123,7 +123,7 @@ class SFT:
         prompts = generate_prompt_from_countdown(data)
         ground_truths = get_ground_truth(data)
         prompt_tokens = self.tokenizer(prompts, truncation=True, padding=True, max_length=256, return_tensors="pt")
-        with torch.no_grad():
+        with torch.inference_mode():
             completions_ids = self.model.generate(prompt_tokens['input_ids'].to(device), attention_mask=prompt_tokens['attention_mask'].to(device), 
                         generation_config=self.gen_config, eos_token_id=self.tokenizer.eos_token_id)
         completions = self.tokenizer.batch_decode(completions_ids)
@@ -169,13 +169,14 @@ class SFT:
                 if (i + 1) % (len(train_loader) // num_saves) == 0:
                     self.model.eval()
                     if self.eval_reward:
-                        break_num = 2
+                        # if epoch > -1:
+                        break_num = 3
                         reward = torch.zeros((1,))
                         for j, batch in enumerate(tqdm(eval_loader)):
+                            if j == break_num:
+                                break
                             log = self.evaluate_with_reward(batch)
                             reward += log['Average reward']
-                            if j > break_num:
-                                break
                         reward /= break_num
                         print("Epoch", epoch, "Average Reward:", reward.item())
                         run.log({'Average Reward': reward.item()})
