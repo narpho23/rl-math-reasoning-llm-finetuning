@@ -20,7 +20,7 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 
 class RLOO_HF:
-    def __init__(self, checkpoint_path, lr=0.005, epochs=1, use_lora=False, use_grad_acc=False, 
+    def __init__(self, checkpoint_path, lr=0.005, epochs=1, use_lora=False, 
                     acc_steps=4, k=4):
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B", device_map="auto", attn_implementation="flash_attention_2", torch_dtype="auto").to(device)
         # self.model = AutoModelForCausalLM.from_pretrained("Qwen/Qwen2.5-0.5B").to(device)
@@ -35,18 +35,18 @@ class RLOO_HF:
         if use_lora:
             peft_config = LoraConfig(task_type=TaskType.SEQ_2_SEQ_LM, inference_mode=False, r=8, lora_alpha=32, lora_dropout=0.1)
             self.model = get_peft_model(self.model, peft_config)
-        self.use_grad_acc = use_grad_acc
         self.acc_steps = acc_steps
         self.k = k
 
         self.tokenizer.padding_side = 'left'
 
-        self.max_norm = 1e-5
+        self.max_norm = 1e-2
+        self.total_norm = 0
 
         self.gen_config = GenerationConfig(
             do_sample=True,
             temperature=0.65,
-            top_p=0.8,
+            top_p=0.9,
             # top_k=50,
             max_new_tokens=1024,
             repetition_penalty=1.2,
@@ -191,7 +191,7 @@ class RLOO_HF:
 
     For RLOO_HF, we expect data to be tokenized.
     """
-    def update(self, data, task_name, use_grad_acc=False, acc_steps=4, i=None):
+    def update(self, data, task_name, acc_steps=4, i=None):
         prompts = generate_prompt_from_countdown(data)  # these are a list of strings
         ground_truths = get_ground_truth(data)
         prompt_tokens = self.tokenizer(prompts, truncation=True, padding=True, max_length=256, return_tensors="pt").to(device)
@@ -208,19 +208,22 @@ class RLOO_HF:
         # we have to iterate over each sample
         self.model.train()
         loss = self.compute_loss(prompt_tokens, completions, rewards)
-        if use_grad_acc:
-            loss /= acc_steps
+        loss /= acc_steps
         loss.backward()
 
-        if use_grad_acc:
-            if (i + 1) % acc_steps == 0:
-                torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.max_norm)
-                self.optimizer.step()
-                self.optimizer.zero_grad()
-        else:
+        if (i + 1) % acc_steps == 0:
             torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.max_norm)
+            # for p in self.model.parameters():
+            #     param_norm = p.grad.detach().data.norm(2)
+            #     self.total_norm += param_norm.item() ** 2
+            # self.total_norm = self.total_norm ** 0.5
+            # print("grad norm:", self.total_norm)
+
             self.optimizer.step()
             self.optimizer.zero_grad()
+
+            self.total_norm = 0
+
         return {
             'Training Loss': loss.item(),
         }
@@ -270,7 +273,7 @@ class RLOO_HF:
             path = "saved_models/rloo_" + task_name + "_lr_" + str(self.lr) + "_epoch_" + str(epoch) + ".pt"
             for i, batch in enumerate(tqdm(train_loader)):
                 # print(batch)
-                log = self.update(batch, task_name, self.use_grad_acc, self.acc_steps, i)
+                log = self.update(batch, task_name, self.acc_steps, i)
                 if i % 1 == 0:
                     print("Iter", i, "Training loss:", log['Training Loss'])
                 if i % (len(train_loader) // num_saves) == 0 and i > 0:     # make checkpoints
@@ -304,9 +307,8 @@ if __name__ == '__main__':
     parser.add_argument('--lr', type=float, default=0.001)
     parser.add_argument('--load_small', default='false', choices=('true', 'false'))
     parser.add_argument('--use_lora', default='false', choices=('true', 'false'))
-    parser.add_argument('--use_grad_acc', default='false', choices=('true', 'false'))
     parser.add_argument('--init_save', default='false', choices=('true', 'false'))
-    parser.add_argument('--acc_steps', type=int, default=4)
+    parser.add_argument('--acc_steps', type=int, default=1)
     parser.add_argument('--model_path')
     parser.add_argument('--checkpoint_path')
     args = parser.parse_args()
@@ -320,10 +322,9 @@ if __name__ == '__main__':
 
     load_small = True if args.load_small == 'true' else False
     use_lora = True if args.use_lora == 'true' else False
-    use_grad_acc = True if args.use_grad_acc == 'true' else False
     init_save = True if args.init_save == 'true' else False
 
-    RLOO = RLOO_HF(args.checkpoint_path, lr=args.lr, epochs=args.epochs, use_grad_acc=use_grad_acc, 
+    RLOO = RLOO_HF(args.checkpoint_path, lr=args.lr, epochs=args.epochs, 
                acc_steps=args.acc_steps, k=args.k)
     train_loader = dataset_loader.load_dataset(dataset_name, "train", args.batch_size, load_small, use_lora)
     eval_loader = dataset_loader.load_dataset(dataset_name, "test", args.batch_size, load_small, use_lora)
