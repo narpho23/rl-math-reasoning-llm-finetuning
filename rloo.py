@@ -30,7 +30,7 @@ class RLOO_HF:
         self.tokenizer = AutoTokenizer.from_pretrained("Qwen/Qwen2.5-0.5B", trust_remote_code=True)
         self.lr = lr
         # self.optimizer = optim.Adam(self.model.parameters(), lr=self.lr)
-        self.optimizer = optim.AdamW(self.model.parameters(), lr=self.lr)
+        self.optimizer = optim.AdamW(self.model.parameters(), lr=self.lr, weight_decay=0.01)
         self.num_epochs = epochs
         if use_lora:
             peft_config = LoraConfig(task_type=TaskType.SEQ_2_SEQ_LM, inference_mode=False, r=8, lora_alpha=32, lora_dropout=0.1)
@@ -49,7 +49,7 @@ class RLOO_HF:
             top_p=0.8,
             # top_k=50,
             max_new_tokens=1024,
-            # repetition_penalty=1.2,
+            repetition_penalty=1.2,
         )
         self.model.generation_config = self.gen_config
 
